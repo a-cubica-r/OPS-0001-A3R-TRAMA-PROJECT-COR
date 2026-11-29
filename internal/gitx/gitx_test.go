@@ -348,17 +348,33 @@ func TestSanitizedEnvDoesNotRedirect(t *testing.T) {
 		t.Fatalf("rev-parse: %v\n%s", err, res.Stderr)
 	}
 
-	got, err := filepath.Abs(strings.TrimSpace(res.Stdout))
+	toplevel := strings.TrimSpace(res.Stdout)
+	if !sameDir(t, toplevel, dir) {
+		t.Errorf("toplevel = %q, want the same folder as %q (GIT_DIR redirected)", toplevel, dir)
+	}
+	if sameDir(t, toplevel, fake) {
+		t.Errorf("toplevel = %q points at the fake GIT_DIR %q", toplevel, fake)
+	}
+}
+
+// sameDir reports whether two paths name the same directory. It compares file
+// identity instead of strings, so an 8.3 short path and its long form (Windows
+// TEMP) count as equal.
+func sameDir(t *testing.T, a, b string) bool {
+	t.Helper()
+
+	infoA, err := os.Stat(a)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("os.Stat(%q): %v", a, err)
 	}
-	want, err := filepath.Abs(dir)
+	infoB, err := os.Stat(b)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("os.Stat(%q): %v", b, err)
 	}
-	if !strings.EqualFold(filepath.Clean(got), filepath.Clean(want)) {
-		t.Errorf("toplevel = %q, want %q (GIT_DIR redirected)", got, want)
+	if !infoA.IsDir() || !infoB.IsDir() {
+		t.Fatalf("%q or %q is not a directory", a, b)
 	}
+	return os.SameFile(infoA, infoB)
 }
 
 func TestRunURLAfterDashDash(t *testing.T) {
