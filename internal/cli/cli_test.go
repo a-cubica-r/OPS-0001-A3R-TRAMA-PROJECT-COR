@@ -11,7 +11,12 @@ import (
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
@@ -106,8 +111,8 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "known action is not implemented yet",
-			args:       []string{"project", ":new", "x"},
-			wantStderr: line(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "project", "action": ":new"})),
+			args:       []string{"project", ":status"},
+			wantStderr: line(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "project", "action": ":status"})),
 			wantCode:   1,
 		},
 		{
@@ -184,6 +189,370 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestProjectNew(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	t.Chdir(base)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"project", ":new", "--loom-remote", "https://github.com/x/loom", "demo"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "cli.project.new.done", map[string]string{"path": filepath.Join(base, "demo")})) +
+		line(i18n.T("en", "cli.project.new.remote", map[string]string{"url": "https://github.com/x/loom"}))
+	if stdout.String() != want || stderr.String() != "" || code != 0 {
+		t.Fatalf("project :new = %q/%q/%d, want %q//0", stdout.String(), stderr.String(), code, want)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"project", ":new", "demo"}, env, &stdout, &stderr)
+	wantErr := line(i18n.T("en", "error.project.dir_not_empty", map[string]string{"path": filepath.Join(base, "demo")}))
+	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
+		t.Errorf("second project :new = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
+	}
+}
+
+func TestRepoCommands(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{
+		Name:       "demo",
+		Dir:        base,
+		LoomRemote: "https://github.com/x/loom",
+	})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+
+		var stdout, stderr bytes.Buffer
+		code := Run(args, env, &stdout, &stderr)
+		return stdout.String(), stderr.String(), code
+	}
+
+	out, errOut, code := run("repo", ":list")
+	want := line(i18n.T("en", "cli.repo.list.empty", nil))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("empty list = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	_, errOut, code = run("repo", ":add", "http://github.com/x/api")
+	want = line(i18n.T("en", "error.url.scheme", map[string]string{"scheme": "http"}))
+	if errOut != want || code != 1 {
+		t.Errorf("bad scheme = %q/%d, want %q/1", errOut, code, want)
+	}
+
+	_, errOut, code = run("repo", ":add", "--name", "..", "https://github.com/x/api")
+	want = line(i18n.T("en", "error.repo.invalid_name", map[string]string{"name": ".."}))
+	if errOut != want || code != 2 {
+		t.Errorf("unsafe name = %q/%d, want %q/2", errOut, code, want)
+	}
+
+	_, errOut, code = run("repo", ":remove", "missing")
+	want = line(i18n.T("en", "error.repo.not_found", map[string]string{"name": "missing"}))
+	if errOut != want || code != 1 {
+		t.Errorf("missing remove = %q/%d, want %q/1", errOut, code, want)
+	}
+
+	manifestPath := filepath.Join(project.Loom, "loom.json")
+	var manifest format.Manifest
+	if err := store.ReadJSON(manifestPath, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Repos = append(manifest.Repos, format.Repo{
+		Name:      "api",
+		URL:       "https://github.com/x/api",
+		Branch:    "main",
+		Knowledge: "main",
+	})
+	if err := store.WriteJSON(manifestPath, manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, code = run("repo", ":list")
+	want = line(i18n.T("en", "cli.repo.list.entry", map[string]string{
+		"name":   "api",
+		"url":    "https://github.com/x/api",
+		"branch": "main",
+		"clone":  i18n.T("en", "cli.repo.list.clone.missing", nil),
+	}))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("list missing clone = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	if err := os.MkdirAll(filepath.Join(project.Root, "repos", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, _, _ = run("repo", ":list")
+	want = line(i18n.T("en", "cli.repo.list.entry", map[string]string{
+		"name":   "api",
+		"url":    "https://github.com/x/api",
+		"branch": "main",
+		"clone":  i18n.T("en", "cli.repo.list.clone.present", nil),
+	}))
+	if out != want {
+		t.Errorf("list present clone = %q, want %q", out, want)
+	}
+}
+
+func TestRepoAddOutsideProject(t *testing.T) {
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	t.Chdir(t.TempDir())
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"repo", ":add", "https://github.com/x/api"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "error.project.not_found", map[string]string{"path": mustGetwd(t)}))
+	if stdout.String() != "" || stderr.String() != want || code != 1 {
+		t.Errorf("outside project = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
+	}
+}
+
+// mustGetwd returns the current directory for a message that embeds it.
+func mustGetwd(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestRepoAddWithoutLoomRemote(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"repo", ":add", "https://github.com/x/api"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "error.loom.no_remote", nil))
+	if stdout.String() != "" || stderr.String() != want || code != 1 {
+		t.Errorf("no loom remote = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
+	}
+}
+
+func TestRepoRemoveWithoutClone(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{
+		Name:       "demo",
+		Dir:        base,
+		LoomRemote: "https://github.com/x/loom",
+	})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	manifestPath := filepath.Join(project.Loom, "loom.json")
+	var manifest format.Manifest
+	if err := store.ReadJSON(manifestPath, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Repos = append(manifest.Repos, format.Repo{
+		Name:      "api",
+		URL:       "https://github.com/x/api",
+		Branch:    "main",
+		Knowledge: "main",
+	})
+	if err := store.WriteJSON(manifestPath, manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"repo", ":remove", "api"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "cli.repo.remove.done", map[string]string{"name": "api"})) +
+		line(i18n.T("en", "cli.repo.remove.no_clone", nil)) +
+		line(i18n.T("en", "cli.repo.manifest.local", nil))
+	if stdout.String() != want || stderr.String() != "" || code != 0 {
+		t.Fatalf("remove = %q/%q/%d, want %q//0", stdout.String(), stderr.String(), code, want)
+	}
+
+	var after format.Manifest
+	if err := store.ReadJSON(manifestPath, &after); err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Repos) != 0 {
+		t.Errorf("manifest still has %+v", after.Repos)
+	}
+}
+
+func TestWriteWarnings(t *testing.T) {
+	cases := []struct {
+		name    string
+		warning ops.Warning
+		want    string
+	}{
+		{
+			name:    "push skipped without upstream",
+			warning: ops.Warning{Code: guard.WarningPushSkipped, Reason: guard.ReasonNoUpstream},
+			want: line(i18n.T("en", "warn.push_skipped", map[string]string{
+				"reason": i18n.T("en", "warn.push.reason.no_upstream", nil),
+			})),
+		},
+		{
+			name:    "push skipped with foreign commits",
+			warning: ops.Warning{Code: guard.WarningPushSkipped, Reason: guard.ReasonForeignCommits},
+			want: line(i18n.T("en", "warn.push_skipped", map[string]string{
+				"reason": i18n.T("en", "warn.push.reason.foreign_commits", nil),
+			})),
+		},
+		{
+			name:    "public repo private loom",
+			warning: ops.Warning{Code: ops.WarningPublicRepoPrivateLoom},
+			want:    line(i18n.T("en", "warn.public_repo_private_loom", nil)),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			writeWarnings(&stderr, "en", []ops.Warning{tc.warning})
+			if stderr.String() != tc.want {
+				t.Errorf("warning = %q, want %q", stderr.String(), tc.want)
+			}
+		})
+	}
+
+	if got := pushReason("en", "other"); got != "other" {
+		t.Errorf("pushReason(other) = %q, want the raw reason", got)
+	}
+}
+
+func TestProjectJoinInvalidURL(t *testing.T) {
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	if _, err := gitx.New(os.Environ); err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+
+	work := t.TempDir()
+	t.Chdir(work)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"project", ":join", "http://github.com/x/loom"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "error.url.scheme", map[string]string{"scheme": "http"}))
+	if stdout.String() != "" || stderr.String() != want || code != 1 {
+		t.Errorf("join = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
+	}
+	entries, err := os.ReadDir(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("leftovers in %s: %v", work, entries)
+	}
+}
+
+func TestRepoFetchEmpty(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"repo", ":fetch"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "cli.repo.fetch.none", nil))
+	if stdout.String() != want || stderr.String() != "" || code != 0 {
+		t.Errorf("fetch = %q/%q/%d, want %q//0", stdout.String(), stderr.String(), code, want)
+	}
+}
+
+func TestReportFetched(t *testing.T) {
+	boom := failure.New(failure.CodeGitFailed, "error.git.failed", map[string]string{"stderr": "boom"})
+	repos := []ops.FetchResult{
+		{Name: "api", Path: "/p/api", Cloned: true},
+		{Name: "bot", Path: "/p/bot", Err: boom},
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := reportFetched("en", repos, &stdout, &stderr)
+	wantOut := line(i18n.T("en", "cli.repo.fetch.done", map[string]string{"name": "api", "path": "/p/api"}))
+	wantErr := line(i18n.T("en", "error.git.failed", map[string]string{"stderr": "boom"})) +
+		line(i18n.T("en", "cli.repo.fetch.failed", map[string]string{"count": "1"}))
+	if stdout.String() != wantOut || stderr.String() != wantErr || code != 1 {
+		t.Errorf("report = %q/%q/%d, want %q/%q/1", stdout.String(), stderr.String(), code, wantOut, wantErr)
+	}
+}
+
 func TestConfigLang(t *testing.T) {
 	dir := t.TempDir()
 	env := envFrom(map[string]string{
@@ -252,6 +621,43 @@ func TestConfigLang(t *testing.T) {
 	}
 }
 
+func TestConfigReason(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "invalid format",
+			err:  failure.New(failure.CodeFormatInvalid, "error.format.invalid", nil),
+			want: i18n.T("en", "cli.config.reason.format_invalid", nil),
+		},
+		{
+			name: "newer format",
+			err:  failure.New(failure.CodeFormatNewer, "error.format.newer", map[string]string{"found": "2", "supported": "1"}),
+			want: i18n.T("en", "cli.config.reason.format_newer", map[string]string{"found": "2", "supported": "1"}),
+		},
+		{
+			name: "store read",
+			err:  failure.New(failure.CodeStoreRead, "error.store.read", nil),
+			want: i18n.T("en", "cli.config.reason.read", nil),
+		},
+		{
+			name: "other",
+			err:  errors.New("boom"),
+			want: i18n.T("en", "cli.config.reason.other", nil),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := configReason("en", tc.err); got != tc.want {
+				t.Errorf("configReason = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestConfigLoadIgnored(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -297,12 +703,13 @@ func TestConfigLoadIgnored(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			reasonParams := map[string]string{"file": path}
+			reasonKey := "cli.config.reason.format_invalid"
+			var reasonParams map[string]string
 			if tc.reasonKey == "error.format.newer" {
-				reasonParams["found"] = "2"
-				reasonParams["supported"] = "1"
+				reasonKey = "cli.config.reason.format_newer"
+				reasonParams = map[string]string{"found": "2", "supported": "1"}
 			}
-			reason := i18n.T("en", tc.reasonKey, reasonParams)
+			reason := i18n.T("en", reasonKey, reasonParams)
 			warning := line(i18n.T("en", "cli.config.ignored", map[string]string{
 				"file":   path,
 				"reason": reason,
@@ -372,10 +779,11 @@ func TestRunBinary(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 
-	run := func(t *testing.T, args ...string) (string, string, int) {
+	runIn := func(t *testing.T, dir string, args ...string) (string, string, int) {
 		t.Helper()
 
 		cmd := exec.Command(binPath, args...)
+		cmd.Dir = dir
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -391,6 +799,10 @@ func TestRunBinary(t *testing.T) {
 		}
 
 		return stdout.String(), stderr.String(), code
+	}
+	run := func(t *testing.T, args ...string) (string, string, int) {
+		t.Helper()
+		return runIn(t, "", args...)
 	}
 
 	t.Run("version", func(t *testing.T) {
@@ -420,6 +832,22 @@ func TestRunBinary(t *testing.T) {
 		}
 		if code != 2 {
 			t.Errorf("exit code = %d, want 2", code)
+		}
+	})
+
+	t.Run("project new twice", func(t *testing.T) {
+		work := t.TempDir()
+		want := line(i18n.T("en", "cli.project.new.done", map[string]string{"path": filepath.Join(work, "demo")}))
+
+		stdout, stderr, code := runIn(t, work, "project", ":new", "demo")
+		if stdout != want || stderr != "" || code != 0 {
+			t.Errorf("first = %q/%q/%d, want %q//0", stdout, stderr, code, want)
+		}
+
+		wantErr := line(i18n.T("en", "error.project.dir_not_empty", map[string]string{"path": filepath.Join(work, "demo")}))
+		stdout, stderr, code = runIn(t, work, "project", ":new", "demo")
+		if stdout != "" || stderr != wantErr || code != 1 {
+			t.Errorf("second = %q/%q/%d, want /%q/1", stdout, stderr, code, wantErr)
 		}
 	})
 }

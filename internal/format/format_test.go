@@ -8,6 +8,7 @@ import (
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
 func validManifest() Manifest {
@@ -87,6 +88,38 @@ func requireFailure(t *testing.T, err error, code, key string) {
 	}
 }
 
+func TestSafeName(t *testing.T) {
+	cases := []struct {
+		name string
+		safe bool
+	}{
+		{"demo", true},
+		{"demo-2", true},
+		{"my project", true},
+		{"", false},
+		{".", false},
+		{"..", false},
+		{"a/b", false},
+		{`a\b`, false},
+		{"a:b", false},
+		{"CON", false},
+		{"con.txt", false},
+		{"LPT9", false},
+		{"repo.", false},
+		{"repo ", false},
+		{"a<b", false},
+		{"a|b", false},
+		{"concept", true},
+		{"com0", true},
+	}
+
+	for _, tc := range cases {
+		if got := SafeName(tc.name); got != tc.safe {
+			t.Errorf("SafeName(%q) = %t, want %t", tc.name, got, tc.safe)
+		}
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
@@ -117,6 +150,29 @@ func TestRoundTrip(t *testing.T) {
 				t.Errorf("round trip = %#v, want %#v", got, tc.value)
 			}
 		})
+	}
+}
+
+func TestManifestValidateWithFilePolicy(t *testing.T) {
+	manifest := Manifest{
+		Format: 1,
+		Name:   "demo",
+		Repos: []Repo{
+			{Name: "api", URL: "file:///tmp/api.git", Branch: "main", Knowledge: "main"},
+		},
+		Skills: map[string]Skill{},
+	}
+
+	if err := manifest.Validate(); !failure.Is(err, failure.CodeURLScheme) {
+		t.Errorf("Validate with a file URL = %v, want E_URL_SCHEME", err)
+	}
+	if err := manifest.ValidateWith(urlnorm.Policy{AllowFile: true}); err != nil {
+		t.Errorf("ValidateWith(AllowFile) = %v", err)
+	}
+
+	manifest.Repos = append(manifest.Repos, Repo{Name: "other", URL: "file:///tmp/api", Branch: "main", Knowledge: "main"})
+	if err := manifest.ValidateWith(urlnorm.Policy{AllowFile: true}); !failure.Is(err, failure.CodeFormatInvalid) {
+		t.Errorf("duplicate file URL = %v, want E_FORMAT_INVALID", err)
 	}
 }
 
@@ -294,6 +350,16 @@ func TestPointerValidate(t *testing.T) {
 			}
 			requireFailure(t, err, tc.code, tc.key)
 		})
+	}
+}
+
+func TestPointerValidateWithFilePolicy(t *testing.T) {
+	pointer := Pointer{Format: 1, Loom: "file:///tmp/loom"}
+	if err := pointer.Validate(); !failure.Is(err, failure.CodeURLScheme) {
+		t.Errorf("Validate with a file URL = %v, want E_URL_SCHEME", err)
+	}
+	if err := pointer.ValidateWith(urlnorm.Policy{AllowFile: true}); err != nil {
+		t.Errorf("ValidateWith(AllowFile) = %v", err)
 	}
 }
 

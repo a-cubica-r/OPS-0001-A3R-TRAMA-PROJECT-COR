@@ -28,6 +28,26 @@ type Policy struct {
 
 // Normalize returns the canonical host/path form of raw.
 func Normalize(raw string) (string, error) {
+	return NormalizeWith(raw, Policy{})
+}
+
+// NormalizeWith is Normalize with a policy. Under Policy.AllowFile a valid
+// file URL returns a stable "file:<host>/<path>" form so tests can compare
+// local remotes; production never enables it.
+func NormalizeWith(raw string, policy Policy) (string, error) {
+	if policy.AllowFile {
+		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Scheme, "file") {
+			if err := validateFile(u); err != nil {
+				return "", err
+			}
+			path, err := cleanPath(u.Path)
+			if err != nil {
+				return "", err
+			}
+			return "file:" + strings.ToLower(u.Host) + "/" + path, nil
+		}
+	}
+
 	if strings.HasPrefix(strings.ToLower(raw), "ext::") {
 		return "", schemeError("ext")
 	}
@@ -171,16 +191,7 @@ func hasForbidden(s string) bool {
 
 // Validate reports whether raw is an acceptable repository URL under policy.
 func Validate(raw string, policy Policy) error {
-	if policy.AllowFile {
-		if u, err := url.Parse(raw); err == nil && strings.EqualFold(u.Scheme, "file") {
-			if raw == "" || hasForbidden(raw) {
-				return invalidError()
-			}
-			return validateFile(u)
-		}
-	}
-
-	_, err := Normalize(raw)
+	_, err := NormalizeWith(raw, policy)
 	return err
 }
 

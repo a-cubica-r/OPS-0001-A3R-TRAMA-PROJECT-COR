@@ -93,6 +93,12 @@ type ExcludeBlock struct {
 
 // Validate checks the manifest format, paths and duplicate repos.
 func (m *Manifest) Validate() error {
+	return m.ValidateWith(urlnorm.Policy{})
+}
+
+// ValidateWith is Validate with a URL policy. Tests that use local file
+// remotes pass urlnorm.Policy{AllowFile: true}; production uses Validate.
+func (m *Manifest) ValidateWith(policy urlnorm.Policy) error {
 	const file = "loom.json"
 	if err := validateFormat(file, m.Format, SupportedManifestFormat); err != nil {
 		return err
@@ -113,7 +119,7 @@ func (m *Manifest) Validate() error {
 		}
 		names[repo.Name] = true
 
-		normalized, err := urlnorm.Normalize(repo.URL)
+		normalized, err := urlnorm.NormalizeWith(repo.URL, policy)
 		if err != nil {
 			return err
 		}
@@ -136,7 +142,7 @@ func (m *Manifest) Validate() error {
 			if skill.URL == "" {
 				return formatInvalid(file)
 			}
-			if _, err := urlnorm.Normalize(skill.URL); err != nil {
+			if _, err := urlnorm.NormalizeWith(skill.URL, policy); err != nil {
 				return err
 			}
 		case "path":
@@ -198,6 +204,12 @@ func (k *Knowledge) Validate() error {
 
 // Validate checks the pointer format and loom URL.
 func (p *Pointer) Validate() error {
+	return p.ValidateWith(urlnorm.Policy{})
+}
+
+// ValidateWith is Validate with a URL policy. Tests that use local file
+// remotes pass urlnorm.Policy{AllowFile: true}; production uses Validate.
+func (p *Pointer) ValidateWith(policy urlnorm.Policy) error {
 	const file = ".trama-loomref.json"
 	if err := validateFormat(file, p.Format, SupportedPointerFormat); err != nil {
 		return err
@@ -205,7 +217,7 @@ func (p *Pointer) Validate() error {
 	if p.Loom == "" {
 		return formatInvalid(file)
 	}
-	if _, err := urlnorm.Normalize(p.Loom); err != nil {
+	if _, err := urlnorm.NormalizeWith(p.Loom, policy); err != nil {
 		return err
 	}
 	return nil
@@ -304,6 +316,11 @@ var windowsReserved = map[string]bool{
 	"lpt7": true,
 	"lpt8": true,
 	"lpt9": true,
+}
+
+// SafeName reports whether name can be used as a single folder name.
+func SafeName(name string) bool {
+	return isSafeSegment(name)
 }
 
 // isSafeSegment reports whether s can be used as a folder name on Windows.

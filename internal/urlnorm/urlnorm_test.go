@@ -378,6 +378,36 @@ func TestNormalizeFormsAreComparable(t *testing.T) {
 	}
 }
 
+func TestNormalizeWithFilePolicy(t *testing.T) {
+	policy := Policy{AllowFile: true}
+	forms := []string{
+		"file:///tmp/x",
+		"file:///tmp/x.git",
+		"file:///tmp/x/",
+	}
+
+	const want = "file:/tmp/x"
+	for _, raw := range forms {
+		got, err := NormalizeWith(raw, policy)
+		if err != nil {
+			t.Fatalf("NormalizeWith(%q) = %v", raw, err)
+		}
+		if got != want {
+			t.Errorf("NormalizeWith(%q) = %q, want %q", raw, got, want)
+		}
+		if err := Validate(raw, policy); err != nil {
+			t.Errorf("Validate(%q) = %v", raw, err)
+		}
+	}
+
+	if _, err := NormalizeWith("file:///tmp/x", Policy{}); !failure.Is(err, failure.CodeURLScheme) {
+		t.Errorf("NormalizeWith without policy = %v, want E_URL_SCHEME", err)
+	}
+	if _, err := NormalizeWith("file:///tmp/a%20b", policy); !failure.Is(err, failure.CodeURLInvalid) {
+		t.Errorf("NormalizeWith with a space = %v, want E_URL_INVALID", err)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	cases := []struct {
 		name   string
