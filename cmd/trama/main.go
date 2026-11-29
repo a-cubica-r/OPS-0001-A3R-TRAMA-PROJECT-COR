@@ -1,6 +1,12 @@
 // Command trama is the entry point of the trama CLI.
-//
-// At M0 it only returns exit code 0; the real dispatch lands in M1.
 package main
 
-func main() {}
+import (
+	"os"
+
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/cli"
+)
+
+func main() {
+	os.Exit(cli.Run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}

@@ -1,0 +1,141 @@
+package i18n
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestTSubstitutesParams(t *testing.T) {
+	cases := []struct {
+		name  string
+		lang  string
+		key   string
+		param string
+		value string
+	}{
+		{"version en", "en", "cli.version", "version", "9.9.9"},
+		{"version es", "es", "cli.version", "version", "9.9.9"},
+		{"unknown action en", "en", "error.cli.unknown_action", "action", ":foo"},
+		{"unknown action es", "es", "error.cli.unknown_action", "action", ":foo"},
+		{"unknown subject en", "en", "error.cli.unknown_subject", "subject", ":bar"},
+		{"unknown subject es", "es", "error.cli.unknown_subject", "subject", ":bar"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			placeholder := "{" + tc.param + "}"
+			base := T(tc.lang, tc.key, nil)
+			if !strings.Contains(base, placeholder) {
+				t.Fatalf("T(%q, %q) does not contain %q", tc.lang, tc.key, placeholder)
+			}
+
+			got := T(tc.lang, tc.key, map[string]string{tc.param: tc.value})
+			want := strings.ReplaceAll(base, placeholder, tc.value)
+			if got != want {
+				t.Errorf("T(%q, %q) = %q, want %q", tc.lang, tc.key, got, want)
+			}
+		})
+	}
+}
+
+func TestTMissingParamStaysLiteral(t *testing.T) {
+	base := T("en", "cli.version", nil)
+
+	got := T("en", "cli.version", map[string]string{"other": "x"})
+	if got != base {
+		t.Errorf("T with an unrelated param = %q, want %q", got, base)
+	}
+	if !strings.Contains(got, "{version}") {
+		t.Errorf("T = %q, want the literal placeholder {version}", got)
+	}
+}
+
+func TestTUnsupportedLangUsesEnglish(t *testing.T) {
+	params := map[string]string{"version": "1.2.3"}
+	want := T("en", "cli.version", params)
+
+	for _, lang := range []string{"fr", ""} {
+		if got := T(lang, "cli.version", params); got != want {
+			t.Errorf("T(%q) = %q, want English %q", lang, got, want)
+		}
+	}
+}
+
+func TestTFallsBackToEnglishForKey(t *testing.T) {
+	dicts := map[string]map[string]string{
+		"en": en,
+		"es": map[string]string{},
+	}
+
+	got := translate(dicts, "es", "cli.version", nil)
+	want := T("en", "cli.version", nil)
+	if got != want {
+		t.Errorf("translate with a missing Spanish key = %q, want English %q", got, want)
+	}
+}
+
+func TestTUnknownKeyReturnsKey(t *testing.T) {
+	const key = "cli.unknown_key"
+
+	for _, lang := range []string{"en", "es"} {
+		if got := T(lang, key, nil); got != key {
+			t.Errorf("T(%q, %q) = %q, want the key", lang, key, got)
+		}
+	}
+}
+
+func TestDictionaryParity(t *testing.T) {
+	for key := range en {
+		if _, ok := es[key]; !ok {
+			t.Errorf("key %q is in en but missing in es", key)
+		}
+	}
+	for key := range es {
+		if _, ok := en[key]; !ok {
+			t.Errorf("key %q is in es but missing in en", key)
+		}
+	}
+}
+
+func TestRequiredKeysExist(t *testing.T) {
+	required := []string{
+		"cli.version",
+		"cli.help",
+		"error.cli.unknown_action",
+		"error.cli.unknown_subject",
+	}
+
+	for _, key := range required {
+		if _, ok := en[key]; !ok {
+			t.Errorf("en is missing %q", key)
+		}
+		if _, ok := es[key]; !ok {
+			t.Errorf("es is missing %q", key)
+		}
+	}
+}
+
+func TestResolveLang(t *testing.T) {
+	cases := []struct {
+		name string
+		flag string
+		env  string
+		want string
+	}{
+		{"flag wins over env", "es", "en", "es"},
+		{"env when flag is empty", "", "es", "es"},
+		{"default when both are empty", "", "", "en"},
+		{"invalid flag falls back to env", "fr", "es", "es"},
+		{"invalid flag and env fall back to default", "fr", "de", "en"},
+		{"flag en wins over env es", "en", "es", "en"},
+		{"invalid env falls back to default", "", "fr", "en"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ResolveLang(tc.flag, tc.env); got != tc.want {
+				t.Errorf("ResolveLang(%q, %q) = %q, want %q", tc.flag, tc.env, got, tc.want)
+			}
+		})
+	}
+}
