@@ -24,12 +24,18 @@ func T(lang, key string, params map[string]string) string {
 	return translate(dictionaries, lang, key, params)
 }
 
+// Supported reports whether lang has a dictionary.
+func Supported(lang string) bool {
+	_, ok := dictionaries[lang]
+	return ok
+}
+
 // ResolveLang returns the first supported language among flag and env, in that
 // order, or DefaultLang when neither is supported. The caller reads TRAMA_LANG
 // and passes it as env.
 func ResolveLang(flag, env string) string {
 	for _, candidate := range []string{flag, env} {
-		if _, ok := dictionaries[candidate]; ok {
+		if Supported(candidate) {
 			return candidate
 		}
 	}
