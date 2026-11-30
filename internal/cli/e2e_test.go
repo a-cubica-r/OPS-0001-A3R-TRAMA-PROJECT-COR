@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -11,9 +12,11 @@ import (
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
@@ -284,6 +287,183 @@ func TestEndToEndM3(t *testing.T) {
 			t.Errorf("%s repo :check = %q/%q/%d, want %q//0", name, stdout, stderr, code, wantCheck)
 		}
 	}
+}
+
+func TestEndToEndM4(t *testing.T) {
+	home := t.TempDir()
+	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = terminalStdin })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	r, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	apiBare := newBareRepo(t, r, "api")
+	loomBare := filepath.Join(t.TempDir(), "loom.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", loomBare)
+	apiURL, loomURL := fileURLOf(apiBare), fileURLOf(loomBare)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := runWithPolicy(args, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+		return stdout.String(), stderr.String(), code
+	}
+
+	// A creates the project and publishes the format-1 loom.
+	workA := t.TempDir()
+	t.Chdir(workA)
+	rootA := filepath.Join(workA, "demo")
+	if stdout, stderr, code := run("project", ":new", "--loom-remote", loomURL, "demo"); code != 0 || stderr != "" {
+		t.Fatalf("A project :new = %q/%q/%d", stdout, stderr, code)
+	}
+	t.Chdir(rootA)
+	if stdout, stderr, code := run("repo", ":add", apiURL); code != 0 || stderr != "" {
+		t.Fatalf("A repo :add = %q/%q/%d", stdout, stderr, code)
+	}
+	if stdout, stderr, code := run("loom", ":push"); code != 0 || stderr != "" {
+		t.Fatalf("A first loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+
+	// B joins while the loom is still format 1.
+	joinDir := t.TempDir()
+	t.Chdir(workA)
+	if stdout, stderr, code := run("project", ":join", "--dir", joinDir, loomURL); code != 0 || stderr != "" {
+		t.Fatalf("B project :join = %q/%q/%d", stdout, stderr, code)
+	}
+	rootB := filepath.Join(joinDir, "demo")
+
+	// The "new" binary understands format 2 for the shared files.
+	oldManifest, oldKnowledge := format.SupportedManifestFormat, format.SupportedKnowledgeFormat
+	setSupport := func(value int) {
+		format.SupportedManifestFormat = value
+		format.SupportedKnowledgeFormat = value
+	}
+	defer func() {
+		format.SupportedManifestFormat = oldManifest
+		format.SupportedKnowledgeFormat = oldKnowledge
+	}()
+	newRegistry := func() *migrate.Registry {
+		registry := migrate.NewRegistry()
+		step := migrate.Migration{
+			From: 1,
+			Apply: func(data []byte) ([]byte, error) {
+				var doc map[string]any
+				if err := json.Unmarshal(data, &doc); err != nil {
+					return nil, err
+				}
+				doc["format"] = 2
+				return json.Marshal(doc)
+			},
+		}
+		for _, kind := range []string{migrate.KindManifest, migrate.KindKnowledge} {
+			registry.SetSupported(kind, 2)
+			if err := registry.Add(kind, step); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return registry
+	}
+
+	setSupport(2)
+	restoreRegistry := migrate.SetDefault(newRegistry())
+	defer restoreRegistry()
+
+	// A migrates and publishes the format-2 loom.
+	t.Chdir(rootA)
+	stdout, stderr, code := run("project", ":migrate")
+	if code != 0 || stderr != "" {
+		t.Fatalf("A project :migrate = %q/%q/%d", stdout, stderr, code)
+	}
+	if got := fileFormatOf(t, filepath.Join(rootA, "loom", "loom.json")); got != 2 {
+		t.Fatalf("A loom.json format = %d, want 2", got)
+	}
+	if stdout, stderr, code = run("loom", ":push"); code != 0 || stderr != "" {
+		t.Fatalf("A migrated loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+
+	// The old binary refuses the migrated loom without touching HEAD.
+	setSupport(1)
+	oldRegistry := migrate.NewRegistry()
+	restoreOld := migrate.SetDefault(oldRegistry)
+	t.Chdir(rootB)
+	headBefore := runGit(t, r, filepath.Join(rootB, "loom"), "rev-parse", "HEAD")
+	stdout, stderr, code = run("loom", ":pull")
+	if code != 1 || stdout != "" {
+		t.Fatalf("B old loom :pull = %q/%q/%d, want E_FORMAT_NEWER", stdout, stderr, code)
+	}
+	wantNewer := errLine(i18n.T("en", "error.format.newer", map[string]string{
+		"file": "loom.json", "found": "2", "supported": "1",
+	}))
+	if stderr != wantNewer {
+		t.Errorf("B old pull stderr = %q, want %q", stderr, wantNewer)
+	}
+	if got := runGit(t, r, filepath.Join(rootB, "loom"), "rev-parse", "HEAD"); got != headBefore {
+		t.Errorf("B HEAD moved from %s to %s", headBefore, got)
+	}
+	restoreOld()
+
+	// The new binary pulls cleanly and has nothing to migrate.
+	setSupport(2)
+	restoreNew := migrate.SetDefault(newRegistry())
+	defer restoreNew()
+	stdout, stderr, code = run("loom", ":pull")
+	if code != 0 || stderr != "" {
+		t.Fatalf("B new loom :pull = %q/%q/%d", stdout, stderr, code)
+	}
+	if got := fileFormatOf(t, filepath.Join(rootB, "loom", "loom.json")); got != 2 {
+		t.Fatalf("B loom.json format = %d, want 2", got)
+	}
+	stdout, stderr, code = run("project", ":migrate")
+	wantUpToDate := "[ok] " + i18n.T("en", "cli.project.migrate.up_to_date", nil) + "\n"
+	if stdout != wantUpToDate || stderr != "" || code != 0 {
+		t.Errorf("B project :migrate = %q/%q/%d, want up to date", stdout, stderr, code)
+	}
+
+	// B publishes another change; A refuses to migrate while behind.
+	t.Chdir(rootB)
+	writeRepoFile(t, filepath.Join(rootB, "loom"), "documents/note.md", "note\n")
+	if stdout, stderr, code := run("loom", ":push"); code != 0 || stderr != "" {
+		t.Fatalf("B loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+	t.Chdir(rootA)
+	_, stderr, code = run("project", ":migrate")
+	wantErr := errLine(i18n.T("en", "error.loom.behind", nil))
+	if stderr != wantErr || code != 1 {
+		t.Errorf("A behind migrate = %q/%d, want %q/1", stderr, code, wantErr)
+	}
+}
+
+func fileFormatOf(t *testing.T, path string) int {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var header struct {
+		Format int `json:"format"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		t.Fatal(err)
+	}
+	return header.Format
 }
 
 func runGit(t *testing.T, r gitx.Runner, dir string, args ...string) string {

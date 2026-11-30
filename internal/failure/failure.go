@@ -31,6 +31,8 @@ const (
 	CodeProjectNotFound    = "E_PROJECT_NOT_FOUND"
 	CodeMigrateMissing     = "E_MIGRATE_MISSING"
 	CodeMigrateBroken      = "E_MIGRATE_BROKEN"
+	CodeMigratePending     = "E_MIGRATE_PENDING"
+	CodeMigrateFailed      = "E_MIGRATE_FAILED"
 	CodeConfigInvalidLang  = "E_CONFIG_INVALID_LANG"
 	CodeConfigNoDir        = "E_CONFIG_NO_DIR"
 	CodeConfigUnreadable   = "E_CONFIG_UNREADABLE"

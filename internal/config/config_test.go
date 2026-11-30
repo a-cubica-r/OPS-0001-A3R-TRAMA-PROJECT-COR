@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
 )
 
 func envFrom(values map[string]string) func(string) string {
@@ -130,6 +132,54 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 	if !strings.HasSuffix(text, "\n") {
 		t.Errorf("config.json does not end with a newline: %q", text)
+	}
+}
+
+func TestLoadMigratesInMemoryAndSaveBacksUp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	original := []byte(`{"format":1,"lang":"es"}`)
+	if err := os.WriteFile(path, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	registry := migrate.NewRegistry()
+	registry.SetSupported(migrate.KindConfig, 2)
+	if err := registry.Add(migrate.KindConfig, migrate.Migration{
+		From: 1,
+		Apply: func(data []byte) ([]byte, error) {
+			var doc map[string]any
+			if err := json.Unmarshal(data, &doc); err != nil {
+				return nil, err
+			}
+			doc["format"] = 2
+			return json.Marshal(doc)
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	restore := migrate.SetDefault(registry)
+	defer restore()
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Format != 2 || cfg.Lang != "es" {
+		t.Errorf("config = %#v, want format 2 and lang es", cfg)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != string(original) {
+		t.Errorf("Load rewrote config.json: %v, %q", err, raw)
+	}
+
+	if err := config.Save(dir, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), `"format": 2`) {
+		t.Errorf("config.json = %q, %v; want format 2", raw, err)
+	}
+	if raw, err := os.ReadFile(path + ".bak"); err != nil || string(raw) != string(original) {
+		t.Errorf("backup = %q, %v; want the original bytes", raw, err)
 	}
 }
 

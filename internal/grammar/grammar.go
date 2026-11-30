@@ -50,6 +50,7 @@ type ModifierSpec struct {
 	Values     []string
 	Default    string
 	HasDefault bool
+	Bool       bool
 }
 
 // ActionSpec describes one action in the command table.
@@ -71,7 +72,7 @@ var Commands = map[string]map[string]ActionSpec{
 		"unlink":  {Arg: ArgNone},
 		"status":  {Arg: ArgNone},
 		"doctor":  {Arg: ArgNone},
-		"migrate": {Arg: ArgNone},
+		"migrate": {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"dry-run": boolean()}},
 	},
 	"loom": {
 		"pull": {Arg: ArgNone},
@@ -115,6 +116,12 @@ func def(value string) ModifierSpec {
 // choice returns an enumerated modifier with a default value.
 func choice(value string, values ...string) ModifierSpec {
 	return ModifierSpec{Default: value, HasDefault: true, Values: values}
+}
+
+// boolean returns a --flag modifier that defaults to false and may be written
+// bare or as --flag=true|false.
+func boolean() ModifierSpec {
+	return ModifierSpec{Default: "false", HasDefault: true, Bool: true}
 }
 
 // Mod returns the explicit value of name, or its default from the table.
@@ -245,6 +252,17 @@ func Parse(args []string) (Invocation, error) {
 				}
 				if _, duplicate := action.Modifiers[flag]; duplicate {
 					return inv, duplicateFlag("--" + flag)
+				}
+				if mod.Bool {
+					if !hasValue {
+						value = "true"
+					}
+					if !allowed([]string{"true", "false"}, value) {
+						return inv, invalidValue("--"+flag, value)
+					}
+					action.Modifiers[flag] = value
+					i++
+					continue
 				}
 				if !hasValue {
 					if i+1 >= len(args) || !separateValue(args[i+1]) {

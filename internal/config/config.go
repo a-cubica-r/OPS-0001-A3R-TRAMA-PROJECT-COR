@@ -2,11 +2,14 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
@@ -63,26 +66,64 @@ func Dir(goos string, env func(string) string) (string, error) {
 	}
 }
 
-// Load reads config.json. A missing file returns Default, not an error.
+// Load reads config.json. A missing file returns Default, not an error. An
+// older format is migrated in memory; the file is only rewritten on Save.
 func Load(dir string) (Config, error) {
-	var cfg Config
-	err := store.ReadFormatted(Path(dir), SupportedFormat, &cfg)
+	path := Path(dir)
+	data, err := store.ReadRaw(path)
 	if err != nil {
 		if failure.Is(err, failure.CodeStoreNotFound) {
 			return Default(), nil
 		}
 		return Config{}, err
 	}
+
+	var header struct {
+		Format int `json:"format"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil || header.Format <= 0 {
+		return Config{}, configInvalid(path)
+	}
+	if supported := migrate.Default().Supported(migrate.KindConfig); header.Format > supported {
+		return Config{}, failure.New(failure.CodeFormatNewer, "error.format.newer", map[string]string{
+			"file":      path,
+			"found":     strconv.Itoa(header.Format),
+			"supported": strconv.Itoa(supported),
+		})
+	}
+	out, changed, err := migrate.Default().Run(migrate.KindConfig, data)
+	if err != nil {
+		return Config{}, err
+	}
+
+	var cfg Config
+	if changed || header.Format != SupportedFormat {
+		if err := json.Unmarshal(out, &cfg); err != nil || cfg.Format <= 0 {
+			return Config{}, configInvalid(path)
+		}
+		return cfg, nil
+	}
+	if err := store.ReadFormatted(path, SupportedFormat, &cfg); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
-// Save writes config.json atomically, creating the directory if needed.
+// Save writes config.json atomically, creating the directory if needed. When a
+// file already exists it is copied to config.json.bak first.
 func Save(dir string, cfg Config) error {
 	if cfg.Format == 0 {
 		cfg.Format = SupportedFormat
 	}
 
 	path := Path(dir)
+	if raw, err := os.ReadFile(path); err == nil {
+		if err := store.WriteRaw(path+".bak", raw); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return failure.New(failure.CodeStoreWrite, "error.store.write", map[string]string{"file": path})
 	}
@@ -106,4 +147,9 @@ func ResolveLang(flag, env, configured string) (string, Origin) {
 
 func noDir() *failure.Error {
 	return failure.New(failure.CodeConfigNoDir, "error.config.no_dir", nil)
+}
+
+func configInvalid(path string) *failure.Error {
+	return failure.New(failure.CodeFormatInvalid, "error.format.invalid",
+		map[string]string{"file": path})
 }

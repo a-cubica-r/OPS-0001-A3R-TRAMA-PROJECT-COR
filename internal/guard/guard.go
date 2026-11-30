@@ -3,9 +3,11 @@
 package guard
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,8 +28,9 @@ import (
 const (
 	pointerFile = ".trama-loomref.json"
 
-	SubjectAdd    = "chore(trama): add loom pointer"
-	SubjectRemove = "chore(trama): remove loom pointer"
+	SubjectAdd     = "chore(trama): add loom pointer"
+	SubjectRemove  = "chore(trama): remove loom pointer"
+	SubjectMigrate = "chore(trama): migrate loom pointer"
 
 	ReasonNoUpstream     = "no-upstream"
 	ReasonForeignCommits = "foreign-commits"
@@ -227,6 +230,80 @@ func (g *Guard) PushIfLocked() (bool, string, error) {
 		return false, "", err
 	}
 	return true, "", nil
+}
+
+// RestorePointer writes pointer bytes copied from a Trama backup, without
+// committing. It is the recovery path of project :migrate.
+func (g *Guard) RestorePointer(data []byte) error {
+	var pointer struct {
+		Format int    `json:"format"`
+		Loom   string `json:"loom"`
+	}
+	if err := json.Unmarshal(data, &pointer); err != nil || pointer.Format <= 0 || pointer.Loom == "" {
+		return pointerNotOursError()
+	}
+	if err := g.ensureNoReparse(); err != nil {
+		return err
+	}
+	if err := store.WriteRaw(g.pointerPath(), data); err != nil {
+		return err
+	}
+	// Keep the index in step when the restore happens inside a real repo. The
+	// add is scoped to the pointer and best effort: a fixture may not be git.
+	ctx := context.Background()
+	if _, err := g.runner.Run(ctx, g.dir, gitx.Opts{}, "rev-parse", "--git-dir"); err == nil {
+		_, _ = g.runner.Run(ctx, g.dir, gitx.Opts{}, "add", "--", pointerFile)
+	}
+	return nil
+}
+
+// WriteMigratedPointer writes pointer bytes produced by a migration, after
+// checking that both the old and the new document belong to loom. It does not
+// commit; the caller decides when to run the scoped commit.
+func (g *Guard) WriteMigratedPointer(data []byte, loom string) (bool, error) {
+	var next pointerHeader
+	if err := json.Unmarshal(data, &next); err != nil || next.Format <= 0 || next.Loom == "" {
+		return false, pointerNotOursError()
+	}
+	if !sameLoom(next.Loom, loom, g.policy) {
+		return false, pointerForeignError(next.Loom)
+	}
+	if err := g.ensureNoReparse(); err != nil {
+		return false, err
+	}
+	if err := g.ensureClean(); err != nil {
+		return false, err
+	}
+
+	existingData, err := os.ReadFile(g.pointerPath())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, pointerNotOursError()
+		}
+		return false, err
+	}
+	var existing pointerHeader
+	if err := json.Unmarshal(existingData, &existing); err != nil ||
+		existing.Format <= 0 || existing.Loom == "" {
+		return false, pointerNotOursError()
+	}
+	if !sameLoom(existing.Loom, loom, g.policy) {
+		return false, pointerForeignError(existing.Loom)
+	}
+	if bytes.Equal(existingData, data) {
+		return false, nil
+	}
+	if err := store.WriteRaw(g.pointerPath(), data); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// pointerHeader is the minimal shape needed to check ownership while formats
+// may be between migration steps.
+type pointerHeader struct {
+	Format int    `json:"format"`
+	Loom   string `json:"loom"`
 }
 
 func (g *Guard) pointerPath() string {

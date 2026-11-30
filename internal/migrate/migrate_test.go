@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
@@ -283,4 +284,122 @@ func TestRunFileNewer(t *testing.T) {
 	if !bytes.Equal(after, content) {
 		t.Error("a newer file was modified")
 	}
+}
+
+// projectFixture writes the four project files and one pointer at format 1.
+func projectFixture(t *testing.T) (root, configPath string) {
+	t.Helper()
+
+	root = t.TempDir()
+	configPath = filepath.Join(t.TempDir(), "config.json")
+	files := map[string]string{
+		filepath.Join(root, ".trama", "state.json"):                        `{"format":1,"createdWith":"test","agents":{},"materialized":[],"excludeBlocks":[]}`,
+		filepath.Join(root, "loom", "loom.json"):                           `{"format":1,"name":"demo","repos":[{"name":"api","url":"https://github.com/x/api","branch":"main","knowledge":"main"}],"skills":{}}`,
+		filepath.Join(root, "loom", "knowledge", "main", "knowledge.json"): `{"format":1,"skills":["*"],"agents":["claude"],"expose":{"documents":[],"tools":[]}}`,
+		filepath.Join(root, "repos", "api", ".trama-loomref.json"):         `{"format":1,"loom":"https://github.com/x/loom"}`,
+		configPath: `{"format":1,"lang":"en"}`,
+	}
+	for path, content := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, configPath
+}
+
+func TestPendingReportsEveryKind(t *testing.T) {
+	r := migrate.NewRegistry()
+	for _, kind := range []string{
+		migrate.KindState, migrate.KindManifest, migrate.KindKnowledge,
+		migrate.KindPointer, migrate.KindConfig,
+	} {
+		r.SetSupported(kind, 2)
+	}
+	root, configPath := projectFixture(t)
+
+	files, err := r.Pending(root, configPath)
+	if err != nil {
+		t.Fatalf("Pending: %v", err)
+	}
+	if len(files) != 5 {
+		t.Fatalf("Pending = %d files, want 5: %+v", len(files), files)
+	}
+	kinds := map[string]bool{}
+	for _, file := range files {
+		kinds[file.Kind] = true
+		if file.Status != migrate.NeedsMigration || file.Found != 1 || file.Supported != 2 {
+			t.Errorf("%s status = %+v", file.Path, file)
+		}
+	}
+	for _, kind := range []string{
+		migrate.KindState, migrate.KindManifest, migrate.KindKnowledge,
+		migrate.KindPointer, migrate.KindConfig,
+	} {
+		if !kinds[kind] {
+			t.Errorf("kind %s was not reported", kind)
+		}
+	}
+}
+
+func TestPendingNewerIsReportedWithoutError(t *testing.T) {
+	r := migrate.NewRegistry()
+	root, configPath := projectFixture(t)
+
+	path := filepath.Join(root, "loom", "loom.json")
+	if err := os.WriteFile(path, []byte(`{"format":2}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := r.Pending(root, configPath)
+	if err != nil {
+		t.Fatalf("Pending: %v", err)
+	}
+	var found bool
+	for _, file := range files {
+		if file.Kind == migrate.KindManifest {
+			found = true
+			if file.Status != migrate.Newer {
+				t.Errorf("manifest status = %v, want Newer", file.Status)
+			}
+		}
+	}
+	if !found {
+		t.Error("the manifest was not reported")
+	}
+}
+
+func TestEnsureNoPending(t *testing.T) {
+	restore := migrate.SetDefault(migrate.NewRegistry())
+	defer restore()
+
+	root, _ := projectFixture(t)
+	if err := migrate.EnsureNoPending(root); err != nil {
+		t.Fatalf("the v1 project reports pending: %v", err)
+	}
+
+	r := migrate.NewRegistry()
+	r.SetSupported(migrate.KindState, 2)
+	restore2 := migrate.SetDefault(r)
+	defer restore2()
+
+	err := migrate.EnsureNoPending(root)
+	requireFailure(t, err, failure.CodeMigratePending, "error.migrate.pending")
+	var ferr *failure.Error
+	if !errors.As(err, &ferr) || !strings.Contains(ferr.Params["files"], "state.json") {
+		t.Errorf("files = %v", ferr)
+	}
+}
+
+func TestEnsureNoPendingNewer(t *testing.T) {
+	root, _ := projectFixture(t)
+	path := filepath.Join(root, ".trama", "state.json")
+	if err := os.WriteFile(path, []byte(`{"format":2}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := migrate.EnsureNoPending(root)
+	requireFailure(t, err, failure.CodeFormatNewer, "error.format.newer")
 }

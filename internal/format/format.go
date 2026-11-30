@@ -9,8 +9,10 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
-// Highest format understood for each file type.
-const (
+// Highest format understood for each file type. They are variables so tests can
+// simulate a newer binary; production keeps the v1 values. The real format
+// migrations live in internal/migrate.
+var (
 	SupportedManifestFormat  = 1
 	SupportedKnowledgeFormat = 1
 	SupportedPointerFormat   = 1

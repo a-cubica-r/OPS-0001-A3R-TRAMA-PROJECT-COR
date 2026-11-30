@@ -20,6 +20,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/project"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
@@ -97,9 +98,11 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 		case "unlink":
 			return runProjectUnlink(lang, p)
 		case "status":
-			return runProjectStatus(lang, p, policy)
+			return runProjectStatus(lang, p, policy, configPath)
 		case "doctor":
-			return runProjectDoctor(lang, p, policy)
+			return runProjectDoctor(lang, p, policy, configPath)
+		case "migrate":
+			return runProjectMigrate(inv.Actions[0], lang, p, policy)
 		}
 	}
 	if inv.Subject == "loom" {
@@ -192,6 +195,9 @@ func runProjectLink(action grammar.Action, lang string, p *ui.Printer, policy ur
 	if err != nil {
 		return fail(p, lang, err)
 	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
 	result, err := ops.LinkProject(runner, ops.ProjectLinkOptions{
 		Root:        root,
 		Missing:     action.Mod("missing"),
@@ -220,6 +226,9 @@ func runProjectUnlink(lang string, p *ui.Printer) int {
 	if err != nil {
 		return fail(p, lang, err)
 	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
 	result, err := ops.UnlinkProject(runner, root)
 	if err != nil {
 		return fail(p, lang, err)
@@ -236,7 +245,7 @@ func runProjectUnlink(lang string, p *ui.Printer) int {
 }
 
 // runProjectStatus prints the offline status of the loom, repos and agents.
-func runProjectStatus(lang string, p *ui.Printer, policy urlnorm.Policy) int {
+func runProjectStatus(lang string, p *ui.Printer, policy urlnorm.Policy, configPath string) int {
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(p, lang, err)
@@ -276,7 +285,7 @@ func runProjectStatus(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 
 	if len(status.Agents) == 0 {
 		p.Info(i18n.T(lang, "cli.project.status.no_agents", nil))
-		return 0
+		return reportPending(p, lang, root)
 	}
 	rows := [][]string{{
 		i18n.T(lang, "cli.project.status.agent_name", nil),
@@ -295,19 +304,45 @@ func runProjectStatus(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 		})
 	}
 	p.Table(rows)
-	return 0
+	return reportPending(p, lang, root)
 }
 
-// runProjectDoctor prints the diagnostics. Findings are notices, not errors.
-func runProjectDoctor(lang string, p *ui.Printer, policy urlnorm.Policy) int {
+// reportPending informs read-only commands about pending migrations. A newer
+// file is still E_FORMAT_NEWER; pending files never change the exit code.
+func reportPending(p *ui.Printer, lang, root string) int {
+	files, err := migrate.Default().PendingProject(root)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	for _, file := range files {
+		switch file.Status {
+		case migrate.Newer:
+			return fail(p, lang, failure.New(failure.CodeFormatNewer, "error.format.newer", map[string]string{
+				"file":      file.Path,
+				"found":     strconv.Itoa(file.Found),
+				"supported": strconv.Itoa(file.Supported),
+			}))
+		case migrate.NeedsMigration:
+			p.Warn(i18n.T(lang, "cli.project.status.migration_pending", map[string]string{
+				"path":      file.Path,
+				"kind":      file.Kind,
+				"found":     strconv.Itoa(file.Found),
+				"supported": strconv.Itoa(file.Supported),
+			}))
+		}
+	}
+	return 0
+}
+func runProjectDoctor(lang string, p *ui.Printer, policy urlnorm.Policy, configPath string) int {
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(p, lang, err)
 	}
 	report, err := ops.Doctor(runner, ops.DoctorOptions{
-		Root:      root,
-		URLPolicy: policy,
-		Probe:     doctorProbe,
+		Root:       root,
+		ConfigPath: configPath,
+		URLPolicy:  policy,
+		Probe:      doctorProbe,
 	})
 	if err != nil {
 		return fail(p, lang, err)
@@ -385,6 +420,14 @@ func doctorKey(code string) string {
 	}
 }
 
+// pendingWrite refuses a writing command when a project file needs migration.
+func pendingWrite(root, lang string, p *ui.Printer) (int, bool) {
+	if err := migrate.EnsureNoPending(root); err != nil {
+		return fail(p, lang, err), true
+	}
+	return 0, false
+}
+
 // progress shows the progress indicator unless git may prompt or color is off.
 func progress(p *ui.Printer, lang, key string, interactive bool) func() {
 	if interactive || !p.Progress {
@@ -399,6 +442,9 @@ func runLoomPush(action grammar.Action, lang string, p *ui.Printer) int {
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
 	}
 	interactive := stdinIsTerminal()
 	stop := progress(p, lang, "cli.progress.push", interactive)
@@ -534,6 +580,55 @@ func repoCheckState(lang string, status ops.RepoCheckStatus) string {
 	}
 }
 
+// runProjectMigrate applies the pending format migrations with a backup.
+func runProjectMigrate(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	dryRun := action.Mod("dry-run") == "true"
+	result, err := ops.MigrateProject(runner, ops.MigrateOptions{
+		Root:        root,
+		DryRun:      dryRun,
+		Interactive: stdinIsTerminal(),
+		URLPolicy:   policy,
+	})
+	if err != nil {
+		return fail(p, lang, err)
+	}
+
+	if result.UpToDate {
+		p.OK(i18n.T(lang, "cli.project.migrate.up_to_date", nil))
+		return 0
+	}
+	if dryRun {
+		p.Info(i18n.T(lang, "cli.project.migrate.plan", nil))
+		for _, file := range result.Files {
+			p.Info(i18n.T(lang, "cli.project.migrate.file", map[string]string{
+				"path": file.Path,
+				"from": strconv.Itoa(file.From),
+				"to":   strconv.Itoa(file.To),
+			}))
+		}
+		return 0
+	}
+
+	p.OK(i18n.T(lang, "cli.project.migrate.done", map[string]string{
+		"count":  strconv.Itoa(result.Migrated),
+		"backup": result.Backup,
+	}))
+	if result.Agents > 0 {
+		p.Info(i18n.T(lang, "cli.project.migrate.relinked", map[string]string{
+			"agents":  strconv.Itoa(result.Agents),
+			"entries": strconv.Itoa(result.Entries),
+		}))
+	}
+	writeWarnings(p, lang, result.PushWarnings)
+	writeMaterializeWarnings(p, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.project.migrate.push", nil))
+	return 0
+}
+
 // runRepoAdd clones a repository and records it in the loom manifest.
 func runRepoAdd(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	url := ""
@@ -544,6 +639,9 @@ func runRepoAdd(action grammar.Action, lang string, p *ui.Printer, policy urlnor
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
 	}
 
 	interactive := stdinIsTerminal()
@@ -617,6 +715,9 @@ func runRepoRemove(action grammar.Action, lang string, p *ui.Printer, policy url
 	if err != nil {
 		return fail(p, lang, err)
 	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
 
 	result, err := ops.RemoveRepo(runner, ops.RepoOptions{
 		Root:        root,
@@ -685,6 +786,9 @@ func runRepoFetch(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
 	}
 
 	interactive := stdinIsTerminal()
@@ -770,6 +874,9 @@ func runAgentAdd(action grammar.Action, lang string, p *ui.Printer, policy urlno
 	if err != nil {
 		return fail(p, lang, err)
 	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
 	interactive := stdinIsTerminal()
 	stop := progress(p, lang, "cli.progress.fetch", interactive)
 	result, err := ops.AddAgent(runner, ops.AgentAddOptions{
@@ -818,6 +925,9 @@ func runAgentRemove(action grammar.Action, lang string, p *ui.Printer) int {
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
 	}
 	result, err := ops.RemoveAgent(runner, root, name)
 	if err != nil {

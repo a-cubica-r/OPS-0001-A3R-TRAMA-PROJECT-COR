@@ -19,6 +19,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
@@ -331,6 +332,75 @@ func TestRepoCheckCLI(t *testing.T) {
 	want = header + "api" + strings.Repeat(" ", 9) + i18n.T("en", "cli.repo.check.unreachable", nil) + "\n"
 	if out != want || errOut != "" || code != 1 {
 		t.Errorf("unreachable = %q/%q/%d, want %q//1", out, errOut, code, want)
+	}
+}
+
+func TestPendingMigrationsBlockWrites(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	registry := migrate.NewRegistry()
+	for _, kind := range []string{
+		migrate.KindState, migrate.KindManifest, migrate.KindKnowledge, migrate.KindPointer,
+	} {
+		registry.SetSupported(kind, 2)
+	}
+	restore := migrate.SetDefault(registry)
+	defer restore()
+
+	run := func(args ...string) (string, string, int) {
+		var stdout, stderr bytes.Buffer
+		code := Run(args, env, &stdout, &stderr)
+		return stdout.String(), stderr.String(), code
+	}
+
+	stdout, stderr, code := run("project", ":status")
+	if code != 0 || stdout == "" {
+		t.Fatalf("project :status = %q/%q/%d", stdout, stderr, code)
+	}
+	if got := strings.Count(stderr, "[warn] "); got != 3 {
+		t.Errorf("status warnings = %q, want 3 pending notices", stderr)
+	}
+
+	stdout, stderr, code = run("project", ":doctor")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, filepath.Join(project.Root, ".trama", "state.json")) {
+		t.Errorf("project :doctor = %q/%q/%d, want pending findings", stdout, stderr, code)
+	}
+
+	stdout, stderr, code = run("repo", ":list")
+	if code != 0 || stderr != "" || stdout != line(i18n.T("en", "cli.repo.list.empty", nil)) {
+		t.Errorf("repo :list = %q/%q/%d, want no block", stdout, stderr, code)
+	}
+
+	statePath := filepath.Join(project.Root, ".trama", "state.json")
+	manifestPath := filepath.Join(project.Root, "loom", "loom.json")
+	knowledgePath := filepath.Join(project.Root, "loom", "knowledge", "main", "knowledge.json")
+	files := strings.Join([]string{
+		statePath + " (1->2)",
+		manifestPath + " (1->2)",
+		knowledgePath + " (1->2)",
+	}, ", ")
+	stdout, stderr, code = run("repo", ":fetch")
+	wantErr := errLine(i18n.T("en", "error.migrate.pending", map[string]string{"files": files}))
+	if stdout != "" || stderr != wantErr || code != 1 {
+		t.Errorf("repo :fetch = %q/%q/%d, want /%q/1", stdout, stderr, code, wantErr)
 	}
 }
 

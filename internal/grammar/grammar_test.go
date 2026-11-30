@@ -33,6 +33,35 @@ func TestColorFlags(t *testing.T) {
 	}
 }
 
+func TestBooleanModifier(t *testing.T) {
+	inv, err := Parse([]string{"project", ":migrate", "--dry-run"})
+	if err != nil {
+		t.Fatalf("--dry-run: %v", err)
+	}
+	if got := inv.Actions[0].Mod("dry-run"); got != "true" {
+		t.Errorf("--dry-run = %q, want true", got)
+	}
+
+	inv, err = Parse([]string{"project", ":migrate", "--dry-run=false"})
+	if err != nil {
+		t.Fatalf("--dry-run=false: %v", err)
+	}
+	if got := inv.Actions[0].Mod("dry-run"); got != "false" {
+		t.Errorf("--dry-run=false = %q, want false", got)
+	}
+
+	inv, err = Parse([]string{"project", ":migrate"})
+	if err != nil {
+		t.Fatalf("default: %v", err)
+	}
+	if got := inv.Actions[0].Mod("dry-run"); got != "false" {
+		t.Errorf("default = %q, want false", got)
+	}
+
+	_, err = Parse([]string{"project", ":migrate", "--dry-run=maybe"})
+	requireFailure(t, err, failure.CodeCLIInvalidValue, "error.cli.invalid_value")
+}
+
 func argEqual(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil

@@ -36,9 +36,10 @@ const (
 
 // DoctorOptions are the inputs of project :doctor.
 type DoctorOptions struct {
-	Root      string
-	URLPolicy urlnorm.Policy
-	Probe     func(driver.Probe) (string, error)
+	Root       string
+	ConfigPath string
+	URLPolicy  urlnorm.Policy
+	Probe      func(driver.Probe) (string, error)
 }
 
 // DoctorFinding is one non-blocking diagnostic.
@@ -112,21 +113,27 @@ func Doctor(r gitx.Runner, opts DoctorOptions) (DoctorReport, error) {
 
 	report.Findings = append(report.Findings, agentFileFindings(r, root, st, manifest)...)
 
-	for _, check := range []struct {
-		kind  string
-		found int
-	}{
-		{migrate.KindManifest, manifest.Format},
-		{migrate.KindState, st.Format},
-	} {
-		status, err := migrate.Check(check.kind, check.found)
-		if err != nil {
-			return DoctorReport{}, err
-		}
-		if status == migrate.NeedsMigration {
+	files, err := migrate.Default().Pending(root, opts.ConfigPath)
+	if err != nil {
+		return DoctorReport{}, err
+	}
+	for _, file := range files {
+		switch file.Status {
+		case migrate.Newer:
+			if file.Kind == migrate.KindConfig {
+				continue // the global config is ignored, never blocking
+			}
+			return DoctorReport{}, failure.New(failure.CodeFormatNewer, "error.format.newer", map[string]string{
+				"file":      file.Path,
+				"found":     strconv.Itoa(file.Found),
+				"supported": strconv.Itoa(file.Supported),
+			})
+		case migrate.NeedsMigration:
 			report.Findings = append(report.Findings, DoctorFinding{Code: DoctorMigrationPending, Params: map[string]string{
-				"kind":  check.kind,
-				"found": strconv.Itoa(check.found),
+				"kind":      file.Kind,
+				"path":      file.Path,
+				"found":     strconv.Itoa(file.Found),
+				"supported": strconv.Itoa(file.Supported),
 			}})
 		}
 	}
