@@ -131,6 +131,8 @@ var en = map[string]string{
 	"cli.value.none":                       "-",
 	"error.project.dir_not_empty":          "project directory is not empty: {path}",
 	"error.project.invalid_name":           "invalid project name: {name}",
+	"error.project.inside_repo":            "the project would be inside a git repository: {repo}",
+	"error.project.nested":                 "the project would be inside another Trama project: {project}",
 	"cli.project.new.done":                 "created project {path}",
 	"cli.project.new.remote":               "loom remote configured: {url}",
 	"cli.lang.show":                        "language: {lang} (from {origin})",

@@ -67,14 +67,15 @@ func TestLinkProjectRegeneratesChangedSources(t *testing.T) {
 	}
 }
 
-func TestLinkProjectKeepsEditedCopy(t *testing.T) {
+func TestLinkProjectKeepsEditedFile(t *testing.T) {
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
 		t.Fatal(err)
 	}
-	skill := filepath.Join(root, "repos", "api", ".claude", "skills", "alpha", "SKILL.md")
-	if err := os.WriteFile(skill, []byte("edited\n"), 0o644); err != nil {
+	// CLAUDE.md is a generated reference: safe to edit without touching the loom.
+	claudeMD := filepath.Join(root, "repos", "api", "CLAUDE.md")
+	if err := os.WriteFile(claudeMD, []byte("edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,9 +92,9 @@ func TestLinkProjectKeepsEditedCopy(t *testing.T) {
 	if !found {
 		t.Errorf("warnings = %v, want W_LOCAL_EDIT", result.Warnings)
 	}
-	data, err := os.ReadFile(skill)
+	data, err := os.ReadFile(claudeMD)
 	if err != nil || string(data) != "edited\n" {
-		t.Errorf("edited copy was regenerated: %q, %v", data, err)
+		t.Errorf("edited file was regenerated: %q, %v", data, err)
 	}
 }
 
@@ -168,7 +169,7 @@ func TestStatusProject(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "repos", "api", "CLAUDE.md")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "repos", "api", ".claude", "skills", "alpha", "SKILL.md"), []byte("edited\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "repos", "bot", "CLAUDE.md"), []byte("edited\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	status, err = ops.StatusProject(r, root, allowFile)

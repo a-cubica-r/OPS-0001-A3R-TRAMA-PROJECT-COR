@@ -1039,6 +1039,48 @@ func missingProject(t *testing.T) (env func(string) string, project ops.ProjectN
 	return env, project
 }
 
+func TestProjectDestinationCLI(t *testing.T) {
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+
+	repo := t.TempDir()
+	runGit(t, runner, "", "init", "-b", "main", repo)
+	t.Chdir(repo)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"project", ":new", "demo"}, env, &stdout, &stderr)
+	toplevel := runGit(t, runner, repo, "rev-parse", "--show-toplevel")
+	want := line(i18n.T("en", "error.project.inside_repo", map[string]string{"repo": toplevel}))
+	if stdout.String() != "" || stderr.String() != want || code != 1 {
+		t.Errorf("inside repo = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
+	}
+
+	base := t.TempDir()
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"project", ":new", "other"}, env, &stdout, &stderr)
+	want = line(i18n.T("en", "error.project.nested", map[string]string{"project": project.Root}))
+	if stdout.String() != "" || stderr.String() != want || code != 1 {
+		t.Errorf("nested = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
+	}
+}
+
 func TestConfigLang(t *testing.T) {
 	dir := t.TempDir()
 	env := envFrom(map[string]string{

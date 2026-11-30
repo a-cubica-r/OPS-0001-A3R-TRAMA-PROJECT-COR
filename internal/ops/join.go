@@ -45,6 +45,9 @@ func JoinProject(r gitx.Runner, opts JoinProjectOptions) (JoinProjectResult, err
 	if _, err := urlnorm.NormalizeWith(opts.URL, opts.URLPolicy); err != nil {
 		return JoinProjectResult{}, err
 	}
+	if err := checkProjectDestination(r, dir); err != nil {
+		return JoinProjectResult{}, err
+	}
 
 	loomURL := opts.URL
 	if opts.From == FromRepo {

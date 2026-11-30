@@ -58,6 +58,8 @@ const (
 	CodeSkillMissing       = "E_SKILL_MISSING"
 	CodeProjectDirNotEmpty = "E_PROJECT_DIR_NOT_EMPTY"
 	CodeProjectInvalidName = "E_PROJECT_INVALID_NAME"
+	CodeProjectInsideRepo  = "E_PROJECT_INSIDE_REPO"
+	CodeProjectNested      = "E_PROJECT_NESTED"
 )
 
 // Error is a failure with a stable code, an i18n key and its parameters.

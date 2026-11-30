@@ -153,8 +153,18 @@ func TestApplyRepoInstructionsAndSkills(t *testing.T) {
 		t.Errorf("file entry = %+v", file)
 	}
 	skill, ok := findEntry(&st, "repos/api/.claude/skills/alpha")
-	if !ok || skill.Kind != "dir" || skill.Strategy != "copy" || skill.Hash == "" {
-		t.Errorf("skill entry = %+v", skill)
+	wantStrategy := "copy"
+	if m.DirLink {
+		wantStrategy = "link"
+	}
+	if !ok || skill.Kind != "dir" || skill.Strategy != wantStrategy {
+		t.Errorf("skill entry = %+v, want strategy %q", skill, wantStrategy)
+	}
+	if wantStrategy == "copy" && skill.Hash == "" {
+		t.Error("a copy entry has no hash")
+	}
+	if wantStrategy == "link" && skill.Hash != "" {
+		t.Errorf("a link entry has a hash: %q", skill.Hash)
 	}
 	for _, target := range []string{"repos/api/.claude", "repos/api/.claude/skills"} {
 		dir, ok := findEntry(&st, target)
@@ -248,6 +258,9 @@ func TestApplyKeepsEditedCopy(t *testing.T) {
 	r := runner(t)
 	root, loom, repo, st := fixture(t, r)
 	m := materialize.New(root, loom, r)
+	// Force copy so editing the materialized skill cannot change the loom source.
+	m.DirLink = false
+	m.FileLink = false
 
 	planApply(t, m, "claude", "repo", "repos/api", knowledge(), &st)
 	skill := filepath.Join(repo, ".claude", "skills", "alpha", "SKILL.md")

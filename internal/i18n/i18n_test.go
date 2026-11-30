@@ -224,6 +224,8 @@ func TestRequiredKeysExist(t *testing.T) {
 		"cli.value.none",
 		"error.project.dir_not_empty",
 		"error.project.invalid_name",
+		"error.project.inside_repo",
+		"error.project.nested",
 		"cli.project.new.done",
 		"cli.project.new.remote",
 		"cli.lang.show",

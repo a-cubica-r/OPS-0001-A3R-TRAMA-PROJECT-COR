@@ -52,7 +52,7 @@ var drivers = map[string]Driver{
 		},
 		Prefer: map[Piece][]linkfs.Strategy{
 			Instructions: {linkfs.Reference},
-			Skills:       {linkfs.Copy},
+			Skills:       {linkfs.Link, linkfs.Copy},
 		},
 		Version:   Probe{Exe: "claude", Args: []string{"--version"}, Tested: "2.1.268"},
 		Reference: "claude-md",

@@ -62,6 +62,9 @@ func NewProject(r gitx.Runner, opts ProjectNewOptions) (ProjectNewResult, error)
 	if base == "" {
 		base = "."
 	}
+	if err := checkProjectDestination(r, base); err != nil {
+		return ProjectNewResult{}, err
+	}
 	root := filepath.Join(base, opts.Name)
 	if err := prepareRoot(root); err != nil {
 		return ProjectNewResult{}, err

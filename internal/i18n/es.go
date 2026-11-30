@@ -131,6 +131,8 @@ var es = map[string]string{
 	"cli.value.none":                       "-",
 	"error.project.dir_not_empty":          "el directorio del proyecto no está vacío: {path}",
 	"error.project.invalid_name":           "nombre de proyecto no válido: {name}",
+	"error.project.inside_repo":            "el proyecto quedaría dentro de un repositorio git: {repo}",
+	"error.project.nested":                 "el proyecto quedaría dentro de otro proyecto de Trama: {project}",
 	"cli.project.new.done":                 "proyecto creado en {path}",
 	"cli.project.new.remote":               "remoto del loom configurado: {url}",
 	"cli.lang.show":                        "idioma: {lang} (desde {origin})",

@@ -156,7 +156,7 @@ func TestLookupAndData(t *testing.T) {
 	if claude.Targets["repo"][Instructions] != "CLAUDE.md" {
 		t.Errorf("claude repo instructions = %q", claude.Targets["repo"][Instructions])
 	}
-	if got := claude.Prefer[Skills]; len(got) != 1 || got[0] != "copy" {
+	if got := claude.Prefer[Skills]; len(got) != 2 || got[0] != "link" || got[1] != "copy" {
 		t.Errorf("claude skills preference = %v", got)
 	}
 	opencode, ok := Lookup("opencode")
