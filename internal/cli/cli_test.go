@@ -21,6 +21,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
@@ -28,6 +29,24 @@ import (
 // line is the text printed by fmt.Fprintln: the translated text plus a newline.
 func line(text string) string {
 	return text + "\n"
+}
+
+// errLine is a translated error line with the UI's no-color error marker.
+func errLine(text string) string {
+	return line("[error] " + text)
+}
+
+// warnLine is a translated warning line with the UI's no-color warning marker.
+func warnLine(text string) string {
+	return line("[warn] " + text)
+}
+
+// tableText renders rows through the output layer, as the CLI does.
+func tableText(rows [][]string) string {
+	var b bytes.Buffer
+	p := ui.New(&b, &b, false, false)
+	p.Table(rows)
+	return b.String()
 }
 
 // envFrom returns an environment reader backed by values.
@@ -87,79 +106,79 @@ func TestRun(t *testing.T) {
 		{
 			name:       "lang flag without value",
 			args:       []string{"--lang"},
-			wantStderr: line(i18n.T("en", "error.cli.missing_value", map[string]string{"flag": "--lang"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_value", map[string]string{"flag": "--lang"})),
 			wantCode:   2,
 		},
 		{
 			name:       "lang flag with empty value",
 			args:       []string{"--lang="},
-			wantStderr: line(i18n.T("en", "error.cli.missing_value", map[string]string{"flag": "--lang"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_value", map[string]string{"flag": "--lang"})),
 			wantCode:   2,
 		},
 		{
 			name:       "lang flag with explicit empty argument",
 			args:       []string{"--lang", ""},
-			wantStderr: line(i18n.T("en", "error.cli.missing_value", map[string]string{"flag": "--lang"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_value", map[string]string{"flag": "--lang"})),
 			wantCode:   2,
 		},
 		{
 			name:       "unknown subject",
 			args:       []string{"nope"},
-			wantStderr: line(i18n.T("en", "error.cli.unknown_subject", map[string]string{"subject": "nope"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.unknown_subject", map[string]string{"subject": "nope"})),
 			wantCode:   2,
 		},
 		{
 			name:       "known subject and unknown action",
 			args:       []string{"project", ":bogus"},
-			wantStderr: line(i18n.T("en", "error.cli.unknown_action", map[string]string{"action": ":bogus"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.unknown_action", map[string]string{"action": ":bogus"})),
 			wantCode:   2,
 		},
 		{
 			name:       "known action is not implemented yet",
 			args:       []string{"skill", ":list"},
-			wantStderr: line(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "skill", "action": ":list"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "skill", "action": ":list"})),
 			wantCode:   1,
 		},
 		{
 			name:       "known action without argument",
 			args:       []string{"project", ":new"},
-			wantStderr: line(i18n.T("en", "error.cli.missing_arg", map[string]string{"subject": "project", "action": ":new"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_arg", map[string]string{"subject": "project", "action": ":new"})),
 			wantCode:   2,
 		},
 		{
 			name:       "empty argument",
 			args:       []string{"project", ":new", ""},
-			wantStderr: line(i18n.T("en", "error.cli.missing_arg", map[string]string{"subject": "project", "action": ":new"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_arg", map[string]string{"subject": "project", "action": ":new"})),
 			wantCode:   2,
 		},
 		{
 			name:       "invalid enumerated value",
 			args:       []string{"skill", ":add", "--from", "svn", "x"},
-			wantStderr: line(i18n.T("en", "error.cli.invalid_value", map[string]string{"flag": "--from", "value": "svn"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.invalid_value", map[string]string{"flag": "--from", "value": "svn"})),
 			wantCode:   2,
 		},
 		{
 			name:       "multiple actions",
 			args:       []string{"repo", ":add", "a", ":add", "b"},
-			wantStderr: line(i18n.T("en", "error.cli.multiple_actions", nil)),
+			wantStderr: errLine(i18n.T("en", "error.cli.multiple_actions", nil)),
 			wantCode:   2,
 		},
 		{
 			name:       "known subject without action",
 			args:       []string{"project"},
-			wantStderr: line(i18n.T("en", "error.cli.missing_action", map[string]string{"subject": "project"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_action", map[string]string{"subject": "project"})),
 			wantCode:   2,
 		},
 		{
 			name:       "known subject with explicit empty action",
 			args:       []string{"project", ""},
-			wantStderr: line(i18n.T("en", "error.cli.missing_action", map[string]string{"subject": "project"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.missing_action", map[string]string{"subject": "project"})),
 			wantCode:   2,
 		},
 		{
 			name:       "unknown flag",
 			args:       []string{"--bogus"},
-			wantStderr: line(i18n.T("en", "error.cli.unknown_flag", map[string]string{"flag": "--bogus"})),
+			wantStderr: errLine(i18n.T("en", "error.cli.unknown_flag", map[string]string{"flag": "--bogus"})),
 			wantCode:   2,
 		},
 		{
@@ -170,7 +189,13 @@ func TestRun(t *testing.T) {
 		{
 			name:       "error uses the selected language",
 			args:       []string{"--lang", "es", "project", ":bogus"},
-			wantStderr: line(i18n.T("es", "error.cli.unknown_action", map[string]string{"action": ":bogus"})),
+			wantStderr: errLine(i18n.T("es", "error.cli.unknown_action", map[string]string{"action": ":bogus"})),
+			wantCode:   2,
+		},
+		{
+			name:       "color flags conflict",
+			args:       []string{"--colorfull", "--offcolor", "project", ":new", "x"},
+			wantStderr: errLine(i18n.T("en", "error.cli.flag_conflict", nil)),
 			wantCode:   2,
 		},
 	}
@@ -216,9 +241,96 @@ func TestProjectNew(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{"project", ":new", "demo"}, env, &stdout, &stderr)
-	wantErr := line(i18n.T("en", "error.project.dir_not_empty", map[string]string{"path": filepath.Join(base, "demo")}))
+	wantErr := errLine(i18n.T("en", "error.project.dir_not_empty", map[string]string{"path": filepath.Join(base, "demo")}))
 	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
 		t.Errorf("second project :new = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
+	}
+}
+
+func TestLoomPushWithoutRemote(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"loom", ":push"}, env, &stdout, &stderr)
+	wantErr := errLine(i18n.T("en", "error.loom.no_remote", nil))
+	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
+		t.Errorf("loom :push = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
+	}
+}
+
+func TestLoomPullWithoutRemote(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"loom", ":pull"}, env, &stdout, &stderr)
+	wantErr := errLine(i18n.T("en", "error.loom.no_remote", nil))
+	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
+		t.Errorf("loom :pull = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
+	}
+}
+
+func TestRepoCheckCLI(t *testing.T) {
+	env, project := missingProject(t)
+	t.Chdir(project.Root)
+
+	header := i18n.T("en", "cli.repo.check.repo", nil) + "  " + i18n.T("en", "cli.repo.check.state", nil) + "\n"
+	runCheck := func() (string, string, int) {
+		var stdout, stderr bytes.Buffer
+		code := runWithPolicy([]string{"repo", ":check"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+		return stdout.String(), stderr.String(), code
+	}
+
+	out, errOut, code := runCheck()
+	want := header + "api" + strings.Repeat(" ", 9) + i18n.T("en", "cli.repo.check.no_clone", nil) + "\n"
+	if out != want || errOut != "" || code != 0 {
+		t.Fatalf("no-clone = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	if err := os.MkdirAll(filepath.Join(project.Root, "repos", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code = runCheck()
+	want = header + "api" + strings.Repeat(" ", 9) + i18n.T("en", "cli.repo.check.unreachable", nil) + "\n"
+	if out != want || errOut != "" || code != 1 {
+		t.Errorf("unreachable = %q/%q/%d, want %q//1", out, errOut, code, want)
 	}
 }
 
@@ -263,19 +375,19 @@ func TestRepoCommands(t *testing.T) {
 	}
 
 	_, errOut, code = run("repo", ":add", "http://github.com/x/api")
-	want = line(i18n.T("en", "error.url.scheme", map[string]string{"scheme": "http"}))
+	want = errLine(i18n.T("en", "error.url.scheme", map[string]string{"scheme": "http"}))
 	if errOut != want || code != 1 {
 		t.Errorf("bad scheme = %q/%d, want %q/1", errOut, code, want)
 	}
 
 	_, errOut, code = run("repo", ":add", "--name", "..", "https://github.com/x/api")
-	want = line(i18n.T("en", "error.repo.invalid_name", map[string]string{"name": ".."}))
+	want = errLine(i18n.T("en", "error.repo.invalid_name", map[string]string{"name": ".."}))
 	if errOut != want || code != 2 {
 		t.Errorf("unsafe name = %q/%d, want %q/2", errOut, code, want)
 	}
 
 	_, errOut, code = run("repo", ":remove", "missing")
-	want = line(i18n.T("en", "error.repo.not_found", map[string]string{"name": "missing"}))
+	want = errLine(i18n.T("en", "error.repo.not_found", map[string]string{"name": "missing"}))
 	if errOut != want || code != 1 {
 		t.Errorf("missing remove = %q/%d, want %q/1", errOut, code, want)
 	}
@@ -296,12 +408,15 @@ func TestRepoCommands(t *testing.T) {
 	}
 
 	out, errOut, code = run("repo", ":list")
-	want = line(i18n.T("en", "cli.repo.list.entry", map[string]string{
-		"name":   "api",
-		"url":    "https://github.com/x/api",
-		"branch": "main",
-		"clone":  i18n.T("en", "cli.repo.list.clone.missing", nil),
-	}))
+	want = tableText([][]string{
+		{
+			i18n.T("en", "cli.repo.list.name", nil),
+			i18n.T("en", "cli.repo.list.url", nil),
+			i18n.T("en", "cli.repo.list.branch", nil),
+			i18n.T("en", "cli.repo.list.clone", nil),
+		},
+		{"api", "https://github.com/x/api", "main", i18n.T("en", "cli.repo.list.clone.missing", nil)},
+	})
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("list missing clone = %q/%q/%d, want %q//0", out, errOut, code, want)
 	}
@@ -310,12 +425,15 @@ func TestRepoCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _, _ = run("repo", ":list")
-	want = line(i18n.T("en", "cli.repo.list.entry", map[string]string{
-		"name":   "api",
-		"url":    "https://github.com/x/api",
-		"branch": "main",
-		"clone":  i18n.T("en", "cli.repo.list.clone.present", nil),
-	}))
+	want = tableText([][]string{
+		{
+			i18n.T("en", "cli.repo.list.name", nil),
+			i18n.T("en", "cli.repo.list.url", nil),
+			i18n.T("en", "cli.repo.list.branch", nil),
+			i18n.T("en", "cli.repo.list.clone", nil),
+		},
+		{"api", "https://github.com/x/api", "main", i18n.T("en", "cli.repo.list.clone.present", nil)},
+	})
 	if out != want {
 		t.Errorf("list present clone = %q, want %q", out, want)
 	}
@@ -332,7 +450,7 @@ func TestRepoAddOutsideProject(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"repo", ":add", "https://github.com/x/api"}, env, &stdout, &stderr)
-	want := line(i18n.T("en", "error.project.not_found", map[string]string{"path": mustGetwd(t)}))
+	want := errLine(i18n.T("en", "error.project.not_found", map[string]string{"path": mustGetwd(t)}))
 	if stdout.String() != "" || stderr.String() != want || code != 1 {
 		t.Errorf("outside project = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
 	}
@@ -372,7 +490,7 @@ func TestRepoAddWithoutLoomRemote(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"repo", ":add", "https://github.com/x/api"}, env, &stdout, &stderr)
-	want := line(i18n.T("en", "error.loom.no_remote", nil))
+	want := errLine(i18n.T("en", "error.loom.no_remote", nil))
 	if stdout.String() != "" || stderr.String() != want || code != 1 {
 		t.Errorf("no loom remote = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
 	}
@@ -466,10 +584,12 @@ func TestWriteWarnings(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var stderr bytes.Buffer
-			writeWarnings(&stderr, "en", []ops.Warning{tc.warning})
-			if stderr.String() != tc.want {
-				t.Errorf("warning = %q, want %q", stderr.String(), tc.want)
+			var stdout, stderr bytes.Buffer
+			p := ui.New(&stdout, &stderr, false, false)
+			writeWarnings(p, "en", []ops.Warning{tc.warning})
+			want := "[warn] " + tc.want
+			if stderr.String() != want {
+				t.Errorf("warning = %q, want %q", stderr.String(), want)
 			}
 		})
 	}
@@ -498,7 +618,7 @@ func TestProjectJoinInvalidURL(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"project", ":join", "http://github.com/x/loom"}, env, &stdout, &stderr)
-	want := line(i18n.T("en", "error.url.scheme", map[string]string{"scheme": "http"}))
+	want := errLine(i18n.T("en", "error.url.scheme", map[string]string{"scheme": "http"}))
 	if stdout.String() != "" || stderr.String() != want || code != 1 {
 		t.Errorf("join = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
 	}
@@ -549,10 +669,11 @@ func TestReportFetched(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := reportFetched("en", repos, &stdout, &stderr)
+	p := ui.New(&stdout, &stderr, false, false)
+	code := reportFetched("en", repos, p)
 	wantOut := line(i18n.T("en", "cli.repo.fetch.done", map[string]string{"name": "api", "path": "/p/api"}))
-	wantErr := line(i18n.T("en", "error.git.failed", map[string]string{"stderr": "boom"})) +
-		line(i18n.T("en", "cli.repo.fetch.failed", map[string]string{"count": "1"}))
+	wantErr := errLine(i18n.T("en", "error.git.failed", map[string]string{"stderr": "boom"})) +
+		errLine(i18n.T("en", "cli.repo.fetch.failed", map[string]string{"count": "1"}))
 	if stdout.String() != wantOut || stderr.String() != wantErr || code != 1 {
 		t.Errorf("report = %q/%q/%d, want %q/%q/1", stdout.String(), stderr.String(), code, wantOut, wantErr)
 	}
@@ -614,17 +735,16 @@ func TestAgentCommands(t *testing.T) {
 	}
 
 	out, errOut, code = run("agent", ":list")
-	want = line(i18n.T("en", "cli.agent.list.entry", map[string]string{
-		"agent": "claude",
-		"state": i18n.T("en", "cli.agent.list.active", nil),
-		"mode":  i18n.T("en", "cli.mode.project", nil),
-		"repos": "-",
-	})) + line(i18n.T("en", "cli.agent.list.entry", map[string]string{
-		"agent": "opencode",
-		"state": i18n.T("en", "cli.agent.list.inactive", nil),
-		"mode":  "-",
-		"repos": "-",
-	}))
+	want = tableText([][]string{
+		{
+			i18n.T("en", "cli.agent.list.agent", nil),
+			i18n.T("en", "cli.agent.list.state", nil),
+			i18n.T("en", "cli.agent.list.mode", nil),
+			i18n.T("en", "cli.agent.list.repos", nil),
+		},
+		{"claude", i18n.T("en", "cli.agent.list.active", nil), i18n.T("en", "cli.mode.project", nil), "-"},
+		{"opencode", i18n.T("en", "cli.agent.list.inactive", nil), "-", "-"},
+	})
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("agent :list = %q/%q/%d, want %q//0", out, errOut, code, want)
 	}
@@ -636,19 +756,19 @@ func TestAgentCommands(t *testing.T) {
 	}
 
 	_, errOut, code = run("agent", ":remove", "claude")
-	want = line(i18n.T("en", "error.agent.not_active", map[string]string{"agent": "claude"}))
+	want = errLine(i18n.T("en", "error.agent.not_active", map[string]string{"agent": "claude"}))
 	if errOut != want || code != 1 {
 		t.Errorf("second remove = %q/%d, want %q/1", errOut, code, want)
 	}
 
 	_, errOut, code = run("agent", ":add", "bogus")
-	want = line(i18n.T("en", "error.agent.unknown", map[string]string{"agent": "bogus"}))
+	want = errLine(i18n.T("en", "error.agent.unknown", map[string]string{"agent": "bogus"}))
 	if errOut != want || code != 1 {
 		t.Errorf("unknown agent = %q/%d, want %q/1", errOut, code, want)
 	}
 
 	_, errOut, code = run("agent", ":add", "--mode", "project", "--repos", "all", "opencode")
-	want = line(i18n.T("en", "error.cli.invalid_value", map[string]string{"flag": "--repos", "value": "all"}))
+	want = errLine(i18n.T("en", "error.cli.invalid_value", map[string]string{"flag": "--repos", "value": "all"}))
 	if errOut != want || code != 2 {
 		t.Errorf("project repos = %q/%d, want %q/2", errOut, code, want)
 	}
@@ -785,11 +905,22 @@ func TestProjectAgentFlow(t *testing.T) {
 	out, errOut, code = run("project", ":status")
 	want = line(i18n.T("en", "cli.project.status.loom", map[string]string{
 		"branch": "main", "state": i18n.T("en", "cli.project.status.clean", nil),
-	})) + line(i18n.T("en", "cli.project.status.repo", map[string]string{
-		"name": "api", "state": i18n.T("en", "cli.project.status.present", nil),
-	})) + line(i18n.T("en", "cli.project.status.agent", map[string]string{
-		"agent": "claude", "ok": "2", "missing": "0", "edited": "0", "broken": "0",
-	}))
+	})) + tableText([][]string{
+		{
+			i18n.T("en", "cli.project.status.repo_name", nil),
+			i18n.T("en", "cli.project.status.repo_state", nil),
+		},
+		{"api", i18n.T("en", "cli.project.status.present", nil)},
+	}) + tableText([][]string{
+		{
+			i18n.T("en", "cli.project.status.agent_name", nil),
+			i18n.T("en", "cli.project.status.ok", nil),
+			i18n.T("en", "cli.project.status.missing_count", nil),
+			i18n.T("en", "cli.project.status.edited", nil),
+			i18n.T("en", "cli.project.status.broken", nil),
+		},
+		{"claude", "2", "0", "0", "0"},
+	})
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("status = %q/%q/%d, want %q//0", out, errOut, code, want)
 	}
@@ -877,9 +1008,14 @@ func TestProjectDoctor(t *testing.T) {
 		fileText = yes
 	}
 	want := line(i18n.T("en", "cli.project.doctor.links", map[string]string{"dir": dirText, "file": fileText})) +
-		line(i18n.T("en", "cli.project.doctor.version", map[string]string{
-			"agent": "claude", "found": "2.1.268", "status": i18n.T("en", "cli.version.ok", nil),
-		})) +
+		tableText([][]string{
+			{
+				i18n.T("en", "cli.project.doctor.agents", nil),
+				i18n.T("en", "cli.project.doctor.version_header", nil),
+				i18n.T("en", "cli.project.doctor.status", nil),
+			},
+			{"claude", "2.1.268", i18n.T("en", "cli.version.ok", nil)},
+		}) +
 		line(i18n.T("en", "cli.project.doctor.ok", nil))
 
 	out, errOut, code := run("project", ":doctor")
@@ -934,7 +1070,7 @@ func TestAgentMissingAskNoCLI(t *testing.T) {
 	code := runWithPolicy([]string{"agent", ":add", "claude"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
 	wantErr := line(i18n.T("en", "cli.repo.missing.list", map[string]string{"repos": "api"})) +
 		line(i18n.T("en", "cli.repo.missing.ask", nil)) +
-		line(i18n.T("en", "error.repo.missing_clones", map[string]string{"repos": "api"}))
+		errLine(i18n.T("en", "error.repo.missing_clones", map[string]string{"repos": "api"}))
 	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
 		t.Errorf("ask no = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
 	}
@@ -958,7 +1094,7 @@ func TestAgentMissingNoTerminalCLI(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	code := runWithPolicy([]string{"agent", ":add", "claude"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
-	wantErr := line(i18n.T("en", "error.repo.missing_clones", map[string]string{"repos": "api"}))
+	wantErr := errLine(i18n.T("en", "error.repo.missing_clones", map[string]string{"repos": "api"}))
 	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
 		t.Errorf("no terminal = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
 	}
@@ -1061,7 +1197,7 @@ func TestProjectDestinationCLI(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{"project", ":new", "demo"}, env, &stdout, &stderr)
 	toplevel := runGit(t, runner, repo, "rev-parse", "--show-toplevel")
-	want := line(i18n.T("en", "error.project.inside_repo", map[string]string{"repo": toplevel}))
+	want := errLine(i18n.T("en", "error.project.inside_repo", map[string]string{"repo": toplevel}))
 	if stdout.String() != "" || stderr.String() != want || code != 1 {
 		t.Errorf("inside repo = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
 	}
@@ -1075,7 +1211,7 @@ func TestProjectDestinationCLI(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	code = Run([]string{"project", ":new", "other"}, env, &stdout, &stderr)
-	want = line(i18n.T("en", "error.project.nested", map[string]string{"project": project.Root}))
+	want = errLine(i18n.T("en", "error.project.nested", map[string]string{"project": project.Root}))
 	if stdout.String() != "" || stderr.String() != want || code != 1 {
 		t.Errorf("nested = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, want)
 	}
@@ -1131,7 +1267,7 @@ func TestConfigLang(t *testing.T) {
 	}
 
 	out, errOut, code = run("config", ":lang", "fr")
-	wantErr := line(i18n.T("es", "error.config.invalid_lang", map[string]string{"lang": "fr"}))
+	wantErr := errLine(i18n.T("es", "error.config.invalid_lang", map[string]string{"lang": "fr"}))
 	if out != "" || errOut != wantErr || code != 2 {
 		t.Errorf("invalid = %q/%q/%d, want /%q/2", out, errOut, code, wantErr)
 	}
@@ -1238,7 +1374,7 @@ func TestConfigLoadIgnored(t *testing.T) {
 				reasonParams = map[string]string{"found": "2", "supported": "1"}
 			}
 			reason := i18n.T("en", reasonKey, reasonParams)
-			warning := line(i18n.T("en", "cli.config.ignored", map[string]string{
+			warning := warnLine(i18n.T("en", "cli.config.ignored", map[string]string{
 				"file":   path,
 				"reason": reason,
 			}))
@@ -1278,7 +1414,7 @@ func TestConfigLoadIgnored(t *testing.T) {
 				writeParams["found"] = "2"
 				writeParams["supported"] = "1"
 			}
-			wantErr := line(i18n.T("en", tc.writeErrKey, writeParams))
+			wantErr := errLine(i18n.T("en", tc.writeErrKey, writeParams))
 			if out != "" || errOut != warning+wantErr || code != 1 {
 				t.Errorf("config :lang en = %q/%q/%d, want /%q/1", out, errOut, code, warning+wantErr)
 			}
@@ -1350,7 +1486,7 @@ func TestRunBinary(t *testing.T) {
 
 	t.Run("unknown action exits with 2", func(t *testing.T) {
 		stdout, stderr, code := run(t, "project", ":bogus")
-		want := line(i18n.T("en", "error.cli.unknown_action", map[string]string{"action": ":bogus"}))
+		want := errLine(i18n.T("en", "error.cli.unknown_action", map[string]string{"action": ":bogus"}))
 
 		if stdout != "" {
 			t.Errorf("stdout = %q, want empty", stdout)
@@ -1372,7 +1508,7 @@ func TestRunBinary(t *testing.T) {
 			t.Errorf("first = %q/%q/%d, want %q//0", stdout, stderr, code, want)
 		}
 
-		wantErr := line(i18n.T("en", "error.project.dir_not_empty", map[string]string{"path": filepath.Join(work, "demo")}))
+		wantErr := errLine(i18n.T("en", "error.project.dir_not_empty", map[string]string{"path": filepath.Join(work, "demo")}))
 		stdout, stderr, code = runIn(t, work, "project", ":new", "demo")
 		if stdout != "" || stderr != wantErr || code != 1 {
 			t.Errorf("second = %q/%q/%d, want /%q/1", stdout, stderr, code, wantErr)

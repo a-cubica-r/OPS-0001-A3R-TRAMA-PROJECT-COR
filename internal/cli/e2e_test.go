@@ -157,13 +157,133 @@ func TestEndToEndM1B(t *testing.T) {
 	}
 
 	stdout, stderr, code = run("repo", ":list")
-	want = line(i18n.T("en", "cli.repo.list.entry", map[string]string{
-		"name":   "api",
-		"url":    apiURL,
-		"branch": "main",
-		"clone":  i18n.T("en", "cli.repo.list.clone.present", nil),
-	}))
+	want = tableText([][]string{
+		{
+			i18n.T("en", "cli.repo.list.name", nil),
+			i18n.T("en", "cli.repo.list.url", nil),
+			i18n.T("en", "cli.repo.list.branch", nil),
+			i18n.T("en", "cli.repo.list.clone", nil),
+		},
+		{"api", apiURL, "main", i18n.T("en", "cli.repo.list.clone.present", nil)},
+	})
 	requireOK("repo :list", stdout, stderr, code, want)
+}
+
+func TestEndToEndM3(t *testing.T) {
+	home := t.TempDir()
+	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = terminalStdin })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	r, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	apiBare := newBareRepo(t, r, "api")
+	loomBare := filepath.Join(t.TempDir(), "loom.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", loomBare)
+	apiURL, loomURL := fileURLOf(apiBare), fileURLOf(loomBare)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := runWithPolicy(args, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+		return stdout.String(), stderr.String(), code
+	}
+
+	// A creates the project, adds the repo and publishes the loom.
+	workA := t.TempDir()
+	t.Chdir(workA)
+	rootA := filepath.Join(workA, "demo")
+	stdout, stderr, code := run("project", ":new", "--loom-remote", loomURL, "demo")
+	if code != 0 || stderr != "" {
+		t.Fatalf("A project :new = %q/%d", stderr, code)
+	}
+	t.Chdir(rootA)
+	stdout, stderr, code = run("repo", ":add", apiURL)
+	if code != 0 || stderr != "" {
+		t.Fatalf("A repo :add = %q/%q/%d", stdout, stderr, code)
+	}
+	stdout, stderr, code = run("agent", ":add", "--mode", "project", "claude")
+	if code != 0 || stderr != "" {
+		t.Fatalf("A agent :add = %q/%q/%d", stdout, stderr, code)
+	}
+
+	stdout, stderr, code = run("loom", ":push")
+	if code != 0 || stderr != "" {
+		t.Fatalf("A loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+	wantPushed := i18n.T("en", "cli.loom.push.pushed", map[string]string{"branch": "main", "remote": "origin"})
+	if !strings.Contains(stdout, wantPushed) {
+		t.Errorf("A loom :push output %q does not contain %q", stdout, wantPushed)
+	}
+	if got := runGit(t, r, loomBare, "log", "-1", "--format=%s", "main"); got != "chore(loom): update via trama" {
+		t.Errorf("loom remote head = %q", got)
+	}
+
+	// B joins from the loom, edits the shared instructions, adds a skill and
+	// publishes.
+	joinDir := t.TempDir()
+	t.Chdir(workA)
+	stdout, stderr, code = run("project", ":join", "--dir", joinDir, loomURL)
+	if code != 0 || stderr != "" {
+		t.Fatalf("B project :join = %q/%q/%d", stdout, stderr, code)
+	}
+	rootB := filepath.Join(joinDir, "demo")
+	t.Chdir(rootB)
+	writeRepoFile(t, filepath.Join(rootB, "loom"), "knowledge/main/AGENTS.md", "# shared v2\n")
+	if err := os.MkdirAll(filepath.Join(rootB, "loom", "skills", "beta"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeRepoFile(t, filepath.Join(rootB, "loom"), "skills/beta/SKILL.md", "# beta\n")
+
+	stdout, stderr, code = run("loom", ":push")
+	if code != 0 || stderr != "" {
+		t.Fatalf("B loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+
+	// A pulls and sees the new skill materialized.
+	t.Chdir(rootA)
+	stdout, stderr, code = run("loom", ":pull")
+	if code != 0 || stderr != "" {
+		t.Fatalf("A loom :pull = %q/%q/%d", stdout, stderr, code)
+	}
+	wantPulled := i18n.T("en", "cli.loom.pull.done", map[string]string{"branch": "main"})
+	if !strings.Contains(stdout, wantPulled) {
+		t.Errorf("A loom :pull output %q does not contain %q", stdout, wantPulled)
+	}
+	if _, err := os.Stat(filepath.Join(rootA, ".claude", "skills", "beta", "SKILL.md")); err != nil {
+		t.Errorf("the new skill was not re-materialized in A: %v", err)
+	}
+
+	// Both projects see the remote pointer as their own.
+	wantCheck := tableText([][]string{
+		{i18n.T("en", "cli.repo.check.repo", nil), i18n.T("en", "cli.repo.check.state", nil)},
+		{"api", i18n.T("en", "cli.repo.check.ok", nil)},
+	})
+	for name, dir := range map[string]string{"A": rootA, "B": rootB} {
+		t.Chdir(dir)
+		stdout, stderr, code = run("repo", ":check")
+		if stdout != wantCheck || stderr != "" || code != 0 {
+			t.Errorf("%s repo :check = %q/%q/%d, want %q//0", name, stdout, stderr, code, wantCheck)
+		}
+	}
 }
 
 func runGit(t *testing.T, r gitx.Runner, dir string, args ...string) string {

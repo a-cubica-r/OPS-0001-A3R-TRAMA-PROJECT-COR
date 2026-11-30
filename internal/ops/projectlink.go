@@ -22,6 +22,12 @@ type ProjectLinkOptions struct {
 	Interactive bool
 	Confirm     func([]string) (bool, error)
 	URLPolicy   urlnorm.Policy
+	// SkipMissing is used by loom :pull: repos without a clone are reported in
+	// NewRepos instead of aborting or being cloned.
+	SkipMissing bool
+	// TolerateMissingRepos drops agent repo selections that no longer exist in
+	// the manifest, so a pull after an upstream removal still links the rest.
+	TolerateMissingRepos bool
 }
 
 // ProjectLinkResult reports one re-materialization of every active agent.
@@ -29,6 +35,7 @@ type ProjectLinkResult struct {
 	Agents   int
 	Entries  int
 	Warnings []materialize.Warning
+	NewRepos []string
 }
 
 // ProjectUnlinkResult reports the undo of every active agent.
@@ -95,7 +102,13 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 		}
 		plan := agentPlan{name: name, driver: d, mode: state.Mode}
 		if state.Mode != "project" {
-			_, repos, err := resolveAgentRepos(root, "repo", state.Repos, true, opts.URLPolicy)
+			var repos []string
+			var err error
+			if opts.TolerateMissingRepos {
+				repos, err = resolveAgentReposTolerant(root, state.Repos, opts.URLPolicy)
+			} else {
+				_, repos, err = resolveAgentRepos(root, "repo", state.Repos, true, opts.URLPolicy)
+			}
 			if err != nil {
 				return ProjectLinkResult{}, err
 			}
@@ -105,7 +118,21 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 		plans = append(plans, plan)
 	}
 
-	if err := ensureClones(r, root, required, opts.Missing, opts.Interactive, opts.Confirm, opts.URLPolicy); err != nil {
+	var newRepos []string
+	if opts.SkipMissing {
+		absent := missingRepos(root, required)
+		if len(absent) > 0 {
+			newRepos = absent
+			skip := make(map[string]bool, len(absent))
+			for _, name := range absent {
+				skip[name] = true
+			}
+			required = keepRepos(required, skip)
+			for i := range plans {
+				plans[i].repos = keepRepos(plans[i].repos, skip)
+			}
+		}
+	} else if err := ensureClones(r, root, required, opts.Missing, opts.Interactive, opts.Confirm, opts.URLPolicy); err != nil {
 		return ProjectLinkResult{}, err
 	}
 
@@ -134,7 +161,54 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 			entries++
 		}
 	}
-	return ProjectLinkResult{Agents: len(names), Entries: entries, Warnings: warnings}, nil
+	return ProjectLinkResult{Agents: len(names), Entries: entries, Warnings: warnings, NewRepos: newRepos}, nil
+}
+
+// keepRepos returns repos without the skipped names, preserving order and
+// removing duplicates.
+func keepRepos(repos []string, skip map[string]bool) []string {
+	kept := make([]string, 0, len(repos))
+	seen := map[string]bool{}
+	for _, name := range repos {
+		if skip[name] || seen[name] {
+			continue
+		}
+		seen[name] = true
+		kept = append(kept, name)
+	}
+	return kept
+}
+
+// resolveAgentReposTolerant is resolveAgentRepos for loom :pull: selections that
+// no longer exist in the manifest are dropped instead of failing.
+func resolveAgentReposTolerant(root, repos string, policy urlnorm.Policy) ([]string, error) {
+	manifest, err := readLoom(filepath.Join(root, "loom"), policy)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(manifest.Repos))
+	for _, repo := range manifest.Repos {
+		names = append(names, repo.Name)
+	}
+	if repos == "" || repos == "all" {
+		return names, nil
+	}
+
+	existing := make(map[string]bool, len(names))
+	for _, name := range names {
+		existing[name] = true
+	}
+	var selected []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(repos, ",") {
+		name := strings.TrimSpace(part)
+		if !format.SafeName(name) || seen[name] || !existing[name] {
+			continue
+		}
+		seen[name] = true
+		selected = append(selected, name)
+	}
+	return selected, nil
 }
 
 // UnlinkProject undoes every materialization and keeps state.agents.

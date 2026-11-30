@@ -5,7 +5,6 @@ package cli
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,6 +22,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/project"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
@@ -62,75 +62,96 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 	}
 
 	lang, origin := config.ResolveLang(flagLang, envLang, cfg.Lang)
+	p := newPrinter(inv, env, stdout, stderr)
 	if loadErr != nil {
-		warnConfigIgnored(stderr, lang, configPath, loadErr)
+		warnConfigIgnored(p, lang, configPath, loadErr)
 	}
 
 	switch {
 	case inv.Global.Help:
-		writeHelp(stdout, lang)
+		writeHelp(p, lang)
 		return 0
 	case inv.Global.Version:
-		writeVersion(stdout, lang)
+		writeVersion(p, lang)
 		return 0
 	case parseErr != nil:
-		return fail(stderr, lang, parseErr)
+		return fail(p, lang, parseErr)
 	case inv.Subject == "" || len(inv.Actions) == 0:
-		writeHelp(stdout, lang)
+		writeHelp(p, lang)
 		return 0
 	}
 
 	if inv.Subject == "config" && inv.Actions[0].Name == "lang" {
-		return runConfigLang(inv.Actions[0], dir, dirErr, loadErr, configPath, cfg, lang, origin, stdout, stderr)
+		return runConfigLang(inv.Actions[0], dir, dirErr, loadErr, configPath, cfg, lang, origin, p)
 	}
 	if inv.Subject == "project" && inv.Actions[0].Name == "new" {
-		return runProjectNew(inv.Actions[0], lang, stdout, stderr, policy)
+		return runProjectNew(inv.Actions[0], lang, p, policy)
 	}
 	if inv.Subject == "project" && inv.Actions[0].Name == "join" {
-		return runProjectJoin(inv.Actions[0], lang, stdout, stderr, policy)
+		return runProjectJoin(inv.Actions[0], lang, p, policy)
 	}
 	if inv.Subject == "project" {
 		switch inv.Actions[0].Name {
 		case "link":
-			return runProjectLink(inv.Actions[0], lang, stdout, stderr, policy)
+			return runProjectLink(inv.Actions[0], lang, p, policy)
 		case "unlink":
-			return runProjectUnlink(lang, stdout, stderr)
+			return runProjectUnlink(lang, p)
 		case "status":
-			return runProjectStatus(lang, stdout, stderr, policy)
+			return runProjectStatus(lang, p, policy)
 		case "doctor":
-			return runProjectDoctor(lang, stdout, stderr, policy)
+			return runProjectDoctor(lang, p, policy)
+		}
+	}
+	if inv.Subject == "loom" {
+		switch inv.Actions[0].Name {
+		case "push":
+			return runLoomPush(inv.Actions[0], lang, p)
+		case "pull":
+			return runLoomPull(lang, p, policy)
 		}
 	}
 	if inv.Subject == "repo" {
 		switch inv.Actions[0].Name {
 		case "add":
-			return runRepoAdd(inv.Actions[0], lang, stdout, stderr, policy)
+			return runRepoAdd(inv.Actions[0], lang, p, policy)
 		case "fetch":
-			return runRepoFetch(lang, stdout, stderr, policy)
+			return runRepoFetch(lang, p, policy)
 		case "list":
-			return runRepoList(lang, stdout, stderr, policy)
+			return runRepoList(lang, p, policy)
 		case "remove":
-			return runRepoRemove(inv.Actions[0], lang, stdout, stderr, policy)
+			return runRepoRemove(inv.Actions[0], lang, p, policy)
+		case "check":
+			return runRepoCheck(lang, p, policy)
 		}
 	}
 	if inv.Subject == "agent" {
 		switch inv.Actions[0].Name {
 		case "add":
-			return runAgentAdd(inv.Actions[0], lang, stdout, stderr, policy)
+			return runAgentAdd(inv.Actions[0], lang, p, policy)
 		case "remove":
-			return runAgentRemove(inv.Actions[0], lang, stdout, stderr)
+			return runAgentRemove(inv.Actions[0], lang, p)
 		case "list":
-			return runAgentList(lang, stdout, stderr)
+			return runAgentList(lang, p)
 		}
 	}
 
 	action := inv.Actions[0]
-	return fail(stderr, lang, failure.New(failure.CodeCLINotImplemented, "error.cli.not_implemented",
+	return fail(p, lang, failure.New(failure.CodeCLINotImplemented, "error.cli.not_implemented",
 		map[string]string{"subject": inv.Subject, "action": ":" + action.Name}))
 }
 
+// newPrinter decides per-stream color and returns the output layer.
+func newPrinter(inv grammar.Invocation, env func(string) string, stdout, stderr io.Writer) *ui.Printer {
+	off := inv.Global.Offcolor || env("NO_COLOR") != ""
+	colorOut := !off && ui.ColorCapable(stdout)
+	colorErr := !off && ui.ColorCapable(stderr)
+	p := ui.New(stdout, stderr, colorOut, colorErr)
+	p.Progress = colorErr
+	return p
+}
+
 // runProjectNew creates a project and its loom in the current directory.
-func runProjectNew(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runProjectNew(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	name := ""
 	if action.Arg != nil {
 		name = *action.Arg
@@ -139,12 +160,12 @@ func runProjectNew(action grammar.Action, lang string, stdout, stderr io.Writer,
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
 	runner, err := gitx.New(os.Environ)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
 	result, err := ops.NewProject(runner, ops.ProjectNewOptions{
@@ -155,74 +176,74 @@ func runProjectNew(action grammar.Action, lang string, stdout, stderr io.Writer,
 		URLPolicy:  policy,
 	})
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.new.done", map[string]string{"path": result.Root}))
+	p.Info(i18n.T(lang, "cli.project.new.done", map[string]string{"path": result.Root}))
 	if result.RemoteConfigured {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.new.remote", map[string]string{"url": remote}))
+		p.Info(i18n.T(lang, "cli.project.new.remote", map[string]string{"url": remote}))
 	}
 	return 0
 }
 
 // runProjectLink re-materializes every active agent.
-func runProjectLink(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runProjectLink(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	result, err := ops.LinkProject(runner, ops.ProjectLinkOptions{
 		Root:        root,
 		Missing:     action.Mod("missing"),
 		Interactive: stdinIsTerminal(),
-		Confirm:     confirmMissing(lang, stderr),
+		Confirm:     confirmMissing(lang, p),
 		URLPolicy:   policy,
 	})
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	if result.Agents == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.link.none", nil))
+		p.Info(i18n.T(lang, "cli.project.link.none", nil))
 		return 0
 	}
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.link.done", map[string]string{
+	p.Info(i18n.T(lang, "cli.project.link.done", map[string]string{
 		"agents":  strconv.Itoa(result.Agents),
 		"entries": strconv.Itoa(result.Entries),
 	}))
-	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	writeMaterializeWarnings(p, lang, result.Warnings)
 	return 0
 }
 
 // runProjectUnlink removes every materialization and keeps the agents active.
-func runProjectUnlink(lang string, stdout, stderr io.Writer) int {
+func runProjectUnlink(lang string, p *ui.Printer) int {
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	result, err := ops.UnlinkProject(runner, root)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	if result.Agents == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.unlink.none", nil))
+		p.Info(i18n.T(lang, "cli.project.unlink.none", nil))
 		return 0
 	}
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.unlink.done", map[string]string{
+	p.Info(i18n.T(lang, "cli.project.unlink.done", map[string]string{
 		"agents": strconv.Itoa(result.Agents),
 	}))
-	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	writeMaterializeWarnings(p, lang, result.Warnings)
 	return 0
 }
 
 // runProjectStatus prints the offline status of the loom, repos and agents.
-func runProjectStatus(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runProjectStatus(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	status, err := ops.StatusProject(runner, root, policy)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
 	branch := status.Branch
@@ -233,43 +254,55 @@ func runProjectStatus(lang string, stdout, stderr io.Writer, policy urlnorm.Poli
 	if status.Dirty {
 		loomState = i18n.T(lang, "cli.project.status.dirty", nil)
 	}
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.loom", map[string]string{
+	p.Info(i18n.T(lang, "cli.project.status.loom", map[string]string{
 		"branch": branch,
 		"state":  loomState,
 	}))
 
-	for _, repo := range status.Repos {
-		state := i18n.T(lang, "cli.project.status.missing", nil)
-		if repo.Present {
-			state = i18n.T(lang, "cli.project.status.present", nil)
+	if len(status.Repos) > 0 {
+		rows := [][]string{{
+			i18n.T(lang, "cli.project.status.repo_name", nil),
+			i18n.T(lang, "cli.project.status.repo_state", nil),
+		}}
+		for _, repo := range status.Repos {
+			state := i18n.T(lang, "cli.project.status.missing", nil)
+			if repo.Present {
+				state = i18n.T(lang, "cli.project.status.present", nil)
+			}
+			rows = append(rows, []string{repo.Name, state})
 		}
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.repo", map[string]string{
-			"name":  repo.Name,
-			"state": state,
-		}))
+		p.Table(rows)
 	}
 
 	if len(status.Agents) == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.no_agents", nil))
+		p.Info(i18n.T(lang, "cli.project.status.no_agents", nil))
 		return 0
 	}
+	rows := [][]string{{
+		i18n.T(lang, "cli.project.status.agent_name", nil),
+		i18n.T(lang, "cli.project.status.ok", nil),
+		i18n.T(lang, "cli.project.status.missing_count", nil),
+		i18n.T(lang, "cli.project.status.edited", nil),
+		i18n.T(lang, "cli.project.status.broken", nil),
+	}}
 	for _, agent := range status.Agents {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.agent", map[string]string{
-			"agent":   agent.Name,
-			"ok":      strconv.Itoa(agent.OK),
-			"missing": strconv.Itoa(agent.Missing),
-			"edited":  strconv.Itoa(agent.Edited),
-			"broken":  strconv.Itoa(agent.Broken),
-		}))
+		rows = append(rows, []string{
+			agent.Name,
+			strconv.Itoa(agent.OK),
+			strconv.Itoa(agent.Missing),
+			strconv.Itoa(agent.Edited),
+			strconv.Itoa(agent.Broken),
+		})
 	}
+	p.Table(rows)
 	return 0
 }
 
 // runProjectDoctor prints the diagnostics. Findings are notices, not errors.
-func runProjectDoctor(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runProjectDoctor(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	report, err := ops.Doctor(runner, ops.DoctorOptions{
 		Root:      root,
@@ -277,7 +310,7 @@ func runProjectDoctor(lang string, stdout, stderr io.Writer, policy urlnorm.Poli
 		Probe:     doctorProbe,
 	})
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
 	yes, no := i18n.T(lang, "cli.yes", nil), i18n.T(lang, "cli.no", nil)
@@ -288,31 +321,44 @@ func runProjectDoctor(lang string, stdout, stderr io.Writer, policy urlnorm.Poli
 	if report.LinkFile {
 		fileLink = yes
 	}
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.links", map[string]string{
+	p.Info(i18n.T(lang, "cli.project.doctor.links", map[string]string{
 		"dir":  dirLink,
 		"file": fileLink,
 	}))
 
-	for _, version := range report.Versions {
-		if version.Found == "" {
-			fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.version_unknown", map[string]string{
-				"agent": version.Name,
-			}))
-			continue
+	if len(report.Versions) > 0 {
+		rows := [][]string{{
+			i18n.T(lang, "cli.project.doctor.agents", nil),
+			i18n.T(lang, "cli.project.doctor.version_header", nil),
+			i18n.T(lang, "cli.project.doctor.status", nil),
+		}}
+		for _, version := range report.Versions {
+			found := version.Found
+			status := i18n.T(lang, "cli.version."+version.Status, nil)
+			if found == "" {
+				found = i18n.T(lang, "cli.value.none", nil)
+				status = i18n.T(lang, "cli.version.unknown", nil)
+			}
+			rows = append(rows, []string{version.Name, found, status})
 		}
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.version", map[string]string{
-			"agent":  version.Name,
-			"found":  version.Found,
-			"status": i18n.T(lang, "cli.version."+version.Status, nil),
-		}))
+		p.Table(rows)
 	}
 
-	for _, finding := range report.Findings {
-		fmt.Fprintln(stdout, i18n.T(lang, doctorKey(finding.Code), finding.Params))
-	}
 	if len(report.Findings) == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.ok", nil))
+		p.Info(i18n.T(lang, "cli.project.doctor.ok", nil))
+		return 0
 	}
+	rows := [][]string{{
+		i18n.T(lang, "cli.project.doctor.code", nil),
+		i18n.T(lang, "cli.project.doctor.detail", nil),
+	}}
+	for _, finding := range report.Findings {
+		rows = append(rows, []string{
+			finding.Code,
+			i18n.T(lang, doctorKey(finding.Code), finding.Params),
+		})
+	}
+	p.Table(rows)
 	return 0
 }
 
@@ -339,8 +385,157 @@ func doctorKey(code string) string {
 	}
 }
 
+// progress shows the progress indicator unless git may prompt or color is off.
+func progress(p *ui.Printer, lang, key string, interactive bool) func() {
+	if interactive || !p.Progress {
+		return func() {}
+	}
+	p.StartProgress(i18n.T(lang, key, nil))
+	return p.StopProgress
+}
+
+// runLoomPush commits the loom changes and pushes the current branch.
+func runLoomPush(action grammar.Action, lang string, p *ui.Printer) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.push", interactive)
+	result, err := ops.PushLoom(runner, ops.LoomPushOptions{
+		Root:        root,
+		Message:     action.Mod("message"),
+		Interactive: interactive,
+	})
+	stop()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+
+	if len(result.Changes) > 0 {
+		p.Info(i18n.T(lang, "cli.loom.push.changes", nil))
+		for _, change := range result.Changes {
+			p.Detail(change)
+		}
+	}
+	if result.Committed {
+		p.OK(i18n.T(lang, "cli.loom.push.committed", map[string]string{
+			"subject": result.Subject,
+		}))
+	}
+	if result.Pushed {
+		p.OK(i18n.T(lang, "cli.loom.push.pushed", map[string]string{
+			"branch": result.Branch,
+			"remote": result.Remote,
+		}))
+	}
+	if result.UpToDate {
+		p.OK(i18n.T(lang, "cli.loom.push.up_to_date", nil))
+	}
+	return 0
+}
+
+// runLoomPull fast-forwards the loom and re-materializes the active agents.
+func runLoomPull(lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.pull", interactive)
+	result, err := ops.PullLoom(runner, ops.LoomPullOptions{
+		Root:        root,
+		Interactive: interactive,
+		URLPolicy:   policy,
+	})
+	stop()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+
+	if result.UpToDate {
+		p.OK(i18n.T(lang, "cli.loom.pull.up_to_date", nil))
+		return 0
+	}
+	p.OK(i18n.T(lang, "cli.loom.pull.done", map[string]string{"branch": result.Branch}))
+	if result.Agents > 0 {
+		p.Info(i18n.T(lang, "cli.loom.pull.relinked", map[string]string{
+			"agents":  strconv.Itoa(result.Agents),
+			"entries": strconv.Itoa(result.Entries),
+		}))
+	}
+	if len(result.NewRepos) > 0 {
+		p.Warn(i18n.T(lang, "cli.loom.pull.new_repos", map[string]string{
+			"repos": strings.Join(result.NewRepos, ", "),
+		}))
+	}
+	if len(result.RemovedRepos) > 0 {
+		p.Warn(i18n.T(lang, "cli.loom.pull.removed_repos", map[string]string{
+			"repos": strings.Join(result.RemovedRepos, ", "),
+		}))
+	}
+	writeMaterializeWarnings(p, lang, result.Warnings)
+	return 0
+}
+
+// runRepoCheck reads each cloned repo's remote pointer and prints a table.
+func runRepoCheck(lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.check", interactive)
+	result, err := ops.CheckRepos(runner, ops.RepoCheckOptions{
+		Root:        root,
+		Interactive: interactive,
+		URLPolicy:   policy,
+	})
+	stop()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if len(result.Repos) == 0 {
+		p.Info(i18n.T(lang, "cli.repo.check.none", nil))
+		return 0
+	}
+
+	rows := [][]string{{
+		i18n.T(lang, "cli.repo.check.repo", nil),
+		i18n.T(lang, "cli.repo.check.state", nil),
+	}}
+	for _, repo := range result.Repos {
+		rows = append(rows, []string{repo.Name, repoCheckState(lang, repo)})
+	}
+	p.Table(rows)
+	if !result.OK {
+		return 1
+	}
+	return 0
+}
+
+// repoCheckState translates one repo :check state.
+func repoCheckState(lang string, status ops.RepoCheckStatus) string {
+	switch status.State {
+	case ops.CheckOK:
+		return i18n.T(lang, "cli.repo.check.ok", nil)
+	case ops.CheckMissing:
+		return i18n.T(lang, "cli.repo.check.missing", nil)
+	case ops.CheckForeign:
+		return i18n.T(lang, "cli.repo.check.foreign", map[string]string{"loom": status.Loom})
+	case ops.CheckInvalid:
+		return i18n.T(lang, "cli.repo.check.invalid", nil)
+	case ops.CheckUnreachable:
+		return i18n.T(lang, "cli.repo.check.unreachable", nil)
+	case ops.CheckNoClone:
+		return i18n.T(lang, "cli.repo.check.no_clone", nil)
+	default:
+		return status.State
+	}
+}
+
 // runRepoAdd clones a repository and records it in the loom manifest.
-func runRepoAdd(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runRepoAdd(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	url := ""
 	if action.Arg != nil {
 		url = *action.Arg
@@ -348,66 +543,71 @@ func runRepoAdd(action grammar.Action, lang string, stdout, stderr io.Writer, po
 
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.clone", interactive)
 	result, err := ops.AddRepo(runner, ops.AddRepoOptions{
 		Root:        root,
 		Name:        action.Mod("name"),
 		URL:         url,
-		Interactive: stdinIsTerminal(),
+		Interactive: interactive,
 		URLPolicy:   policy,
 	})
+	stop()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.add.done", map[string]string{
+	p.Info(i18n.T(lang, "cli.repo.add.done", map[string]string{
 		"name": result.Name,
 		"path": result.Path,
 	}))
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.manifest.local", nil))
-	writeWarnings(stderr, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.repo.manifest.local", nil))
+	writeWarnings(p, lang, result.Warnings)
 	return 0
 }
 
 // runRepoList prints every manifest entry and whether its clone exists.
-func runRepoList(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runRepoList(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	root, err := project.Locate(cwd)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
 	repos, err := ops.ListRepos(ops.RepoOptions{Root: root, URLPolicy: policy})
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	if len(repos) == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.list.empty", nil))
+		p.Info(i18n.T(lang, "cli.repo.list.empty", nil))
 		return 0
 	}
 
+	rows := [][]string{{
+		i18n.T(lang, "cli.repo.list.name", nil),
+		i18n.T(lang, "cli.repo.list.url", nil),
+		i18n.T(lang, "cli.repo.list.branch", nil),
+		i18n.T(lang, "cli.repo.list.clone", nil),
+	}}
 	for _, repo := range repos {
 		clone := i18n.T(lang, "cli.repo.list.clone.missing", nil)
 		if repo.Clone {
 			clone = i18n.T(lang, "cli.repo.list.clone.present", nil)
 		}
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.list.entry", map[string]string{
-			"name":   repo.Name,
-			"url":    repo.URL,
-			"branch": repo.Branch,
-			"clone":  clone,
-		}))
+		rows = append(rows, []string{repo.Name, repo.URL, repo.Branch, clone})
 	}
+	p.Table(rows)
 	return 0
 }
 
 // runRepoRemove drops the pointer and the manifest entry, keeping the clone.
-func runRepoRemove(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runRepoRemove(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	name := ""
 	if action.Arg != nil {
 		name = *action.Arg
@@ -415,7 +615,7 @@ func runRepoRemove(action grammar.Action, lang string, stdout, stderr io.Writer,
 
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
 	result, err := ops.RemoveRepo(runner, ops.RepoOptions{
@@ -425,23 +625,23 @@ func runRepoRemove(action grammar.Action, lang string, stdout, stderr io.Writer,
 		URLPolicy:   policy,
 	})
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.remove.done", map[string]string{"name": result.Name}))
+	p.Info(i18n.T(lang, "cli.repo.remove.done", map[string]string{"name": result.Name}))
 	if result.CloneKept {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.remove.clone_kept", map[string]string{"path": result.Path}))
+		p.Info(i18n.T(lang, "cli.repo.remove.clone_kept", map[string]string{"path": result.Path}))
 	} else {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.remove.no_clone", nil))
+		p.Info(i18n.T(lang, "cli.repo.remove.no_clone", nil))
 	}
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.manifest.local", nil))
-	writeWarnings(stderr, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.repo.manifest.local", nil))
+	writeWarnings(p, lang, result.Warnings)
 	return 0
 }
 
 // runProjectJoin clones a loom (or discovers it from a code repo) and builds
 // the local project with every repository in the manifest.
-func runProjectJoin(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runProjectJoin(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	url := ""
 	if action.Arg != nil {
 		url = *action.Arg
@@ -449,7 +649,7 @@ func runProjectJoin(action grammar.Action, lang string, stdout, stderr io.Writer
 
 	cwd, err := os.Getwd()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	dir := action.Mod("dir")
 	if !filepath.IsAbs(dir) {
@@ -458,66 +658,72 @@ func runProjectJoin(action grammar.Action, lang string, stdout, stderr io.Writer
 
 	runner, err := gitx.New(os.Environ)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.clone", interactive)
 	result, err := ops.JoinProject(runner, ops.JoinProjectOptions{
 		URL:         url,
 		Dir:         dir,
 		From:        action.Mod("from"),
-		Interactive: stdinIsTerminal(),
+		Interactive: interactive,
 		Version:     version.Version,
 		URLPolicy:   policy,
 	})
+	stop()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.join.done", map[string]string{"path": result.Root}))
-	return reportFetched(lang, result.Repos, stdout, stderr)
+	p.Info(i18n.T(lang, "cli.project.join.done", map[string]string{"path": result.Root}))
+	return reportFetched(lang, result.Repos, p)
 }
 
 // runRepoFetch clones the manifest repositories whose folder is missing.
-func runRepoFetch(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runRepoFetch(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.fetch", interactive)
 	results, err := ops.FetchRepos(runner, ops.RepoOptions{
 		Root:        root,
-		Interactive: stdinIsTerminal(),
+		Interactive: interactive,
 		URLPolicy:   policy,
 	})
+	stop()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	if len(results) == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.fetch.none", nil))
+		p.Info(i18n.T(lang, "cli.repo.fetch.none", nil))
 		return 0
 	}
-	return reportFetched(lang, results, stdout, stderr)
+	return reportFetched(lang, results, p)
 }
 
 // reportFetched prints successful clones and each clone failure; any failure
 // makes the command exit with 1.
-func reportFetched(lang string, repos []ops.FetchResult, stdout, stderr io.Writer) int {
+func reportFetched(lang string, repos []ops.FetchResult, p *ui.Printer) int {
 	failed := 0
 	for _, repo := range repos {
 		if repo.Err != nil {
-			printFailure(stderr, lang, repo.Err)
+			printFailure(p, lang, repo.Err)
 			failed++
 			continue
 		}
 		if repo.Cloned {
-			fmt.Fprintln(stdout, i18n.T(lang, "cli.repo.fetch.done", map[string]string{
+			p.Info(i18n.T(lang, "cli.repo.fetch.done", map[string]string{
 				"name": repo.Name,
 				"path": repo.Path,
 			}))
 		}
 	}
 	if failed > 0 {
-		fmt.Fprintln(stderr, i18n.T(lang, "cli.repo.fetch.failed", map[string]string{
+		p.Error(i18n.T(lang, "cli.repo.fetch.failed", map[string]string{
 			"count": strconv.Itoa(failed),
 		}))
 		return 1
@@ -526,12 +732,12 @@ func reportFetched(lang string, repos []ops.FetchResult, stdout, stderr io.Write
 }
 
 // confirmMissing asks once, on stderr, whether to clone the missing repos.
-func confirmMissing(lang string, stderr io.Writer) func([]string) (bool, error) {
+func confirmMissing(lang string, p *ui.Printer) func([]string) (bool, error) {
 	return func(missing []string) (bool, error) {
-		fmt.Fprintln(stderr, i18n.T(lang, "cli.repo.missing.list", map[string]string{
+		p.Prompt(i18n.T(lang, "cli.repo.missing.list", map[string]string{
 			"repos": strings.Join(missing, ", "),
 		}))
-		fmt.Fprintln(stderr, i18n.T(lang, "cli.repo.missing.ask", nil))
+		p.Prompt(i18n.T(lang, "cli.repo.missing.ask", nil))
 		return readYes(stdinReader)
 	}
 }
@@ -553,7 +759,7 @@ func readYes(r io.Reader) (bool, error) {
 }
 
 // runAgentAdd activates a declared agent and materializes it.
-func runAgentAdd(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runAgentAdd(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	name := ""
 	if action.Arg != nil {
 		name = *action.Arg
@@ -562,8 +768,10 @@ func runAgentAdd(action grammar.Action, lang string, stdout, stderr io.Writer, p
 
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.fetch", interactive)
 	result, err := ops.AddAgent(runner, ops.AgentAddOptions{
 		Root:        root,
 		Name:        name,
@@ -571,36 +779,37 @@ func runAgentAdd(action grammar.Action, lang string, stdout, stderr io.Writer, p
 		Repos:       action.Mod("repos"),
 		ReposSet:    reposSet,
 		Missing:     action.Mod("missing"),
-		Interactive: stdinIsTerminal(),
-		Confirm:     confirmMissing(lang, stderr),
+		Interactive: interactive,
+		Confirm:     confirmMissing(lang, p),
 		URLPolicy:   policy,
 	})
+	stop()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.done", map[string]string{
+	p.Info(i18n.T(lang, "cli.agent.add.done", map[string]string{
 		"agent": result.Name,
 		"mode":  modeName(lang, result.Mode),
 	}))
 	if result.Mode == "repo" {
 		if len(result.Repos) == 0 {
-			fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.no_repos", nil))
+			p.Info(i18n.T(lang, "cli.agent.add.no_repos", nil))
 		} else {
-			fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.repos", map[string]string{
+			p.Info(i18n.T(lang, "cli.agent.add.repos", map[string]string{
 				"repos": strings.Join(result.Repos, ", "),
 			}))
 		}
 	}
 	if result.Name == "claude" {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.claude_imports", nil))
+		p.Info(i18n.T(lang, "cli.agent.add.claude_imports", nil))
 	}
-	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	writeMaterializeWarnings(p, lang, result.Warnings)
 	return 0
 }
 
 // runAgentRemove deactivates an agent and undoes its materializations.
-func runAgentRemove(action grammar.Action, lang string, stdout, stderr io.Writer) int {
+func runAgentRemove(action grammar.Action, lang string, p *ui.Printer) int {
 	name := ""
 	if action.Arg != nil {
 		name = *action.Arg
@@ -608,37 +817,43 @@ func runAgentRemove(action grammar.Action, lang string, stdout, stderr io.Writer
 
 	runner, root, err := openProject()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	result, err := ops.RemoveAgent(runner, root, name)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.remove.done", map[string]string{"agent": result.Name}))
-	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.agent.remove.done", map[string]string{"agent": result.Name}))
+	writeMaterializeWarnings(p, lang, result.Warnings)
 	return 0
 }
 
 // runAgentList prints declared and active agents.
-func runAgentList(lang string, stdout, stderr io.Writer) int {
+func runAgentList(lang string, p *ui.Printer) int {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	root, err := project.Locate(cwd)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	agents, err := ops.ListAgents(root)
 	if err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 	if len(agents) == 0 {
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.list.empty", nil))
+		p.Info(i18n.T(lang, "cli.agent.list.empty", nil))
 		return 0
 	}
 
+	rows := [][]string{{
+		i18n.T(lang, "cli.agent.list.agent", nil),
+		i18n.T(lang, "cli.agent.list.state", nil),
+		i18n.T(lang, "cli.agent.list.mode", nil),
+		i18n.T(lang, "cli.agent.list.repos", nil),
+	}}
 	for _, agent := range agents {
 		stateKey := "cli.agent.list.inactive"
 		mode := i18n.T(lang, "cli.value.none", nil)
@@ -648,13 +863,14 @@ func runAgentList(lang string, stdout, stderr io.Writer) int {
 			mode = modeName(lang, agent.Mode)
 			repos = agent.Repos
 		}
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.list.entry", map[string]string{
-			"agent": agent.Name,
-			"state": i18n.T(lang, stateKey, nil),
-			"mode":  mode,
-			"repos": repos,
-		}))
+		rows = append(rows, []string{
+			agent.Name,
+			i18n.T(lang, stateKey, nil),
+			mode,
+			repos,
+		})
 	}
+	p.Table(rows)
 	return 0
 }
 
@@ -683,22 +899,22 @@ func strategyName(lang, strategy string) string {
 }
 
 // writeMaterializeWarnings prints the notices produced by materialization.
-func writeMaterializeWarnings(stderr io.Writer, lang string, warnings []materialize.Warning) {
+func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize.Warning) {
 	for _, warning := range warnings {
 		switch warning.Code {
 		case materialize.WTargetTracked:
-			fmt.Fprintln(stderr, i18n.T(lang, "warn.target.tracked", warning.Params))
+			p.Warn(i18n.T(lang, "warn.target.tracked", warning.Params))
 		case materialize.WTargetExists:
-			fmt.Fprintln(stderr, i18n.T(lang, "warn.target.exists", warning.Params))
+			p.Warn(i18n.T(lang, "warn.target.exists", warning.Params))
 		case materialize.WLocalEdit:
-			fmt.Fprintln(stderr, i18n.T(lang, "warn.local_edit", warning.Params))
+			p.Warn(i18n.T(lang, "warn.local_edit", warning.Params))
 		case materialize.WStrategyFallback:
 			params := map[string]string{
 				"path": warning.Params["path"],
 				"from": strategyName(lang, warning.Params["from"]),
 				"to":   strategyName(lang, warning.Params["to"]),
 			}
-			fmt.Fprintln(stderr, i18n.T(lang, "warn.strategy.fallback", params))
+			p.Warn(i18n.T(lang, "warn.strategy.fallback", params))
 		}
 	}
 }
@@ -739,15 +955,15 @@ func terminalStdin() bool {
 }
 
 // writeWarnings prints non-blocking notices to stderr.
-func writeWarnings(stderr io.Writer, lang string, warnings []ops.Warning) {
+func writeWarnings(p *ui.Printer, lang string, warnings []ops.Warning) {
 	for _, warning := range warnings {
 		switch warning.Code {
 		case guard.WarningPushSkipped:
-			fmt.Fprintln(stderr, i18n.T(lang, "warn.push_skipped", map[string]string{
+			p.Warn(i18n.T(lang, "warn.push_skipped", map[string]string{
 				"reason": pushReason(lang, warning.Reason),
 			}))
 		case ops.WarningPublicRepoPrivateLoom:
-			fmt.Fprintln(stderr, i18n.T(lang, "warn.public_repo_private_loom", nil))
+			p.Warn(i18n.T(lang, "warn.public_repo_private_loom", nil))
 		}
 	}
 }
@@ -765,10 +981,10 @@ func pushReason(lang, reason string) string {
 }
 
 // runConfigLang shows the effective language or saves a new one.
-func runConfigLang(action grammar.Action, dir string, dirErr, loadErr error, configPath string, cfg config.Config, lang string, origin config.Origin, stdout, stderr io.Writer) int {
+func runConfigLang(action grammar.Action, dir string, dirErr, loadErr error, configPath string, cfg config.Config, lang string, origin config.Origin, p *ui.Printer) int {
 	if action.Arg == nil {
 		originText := i18n.T(lang, "cli.lang.origin."+string(origin), nil)
-		fmt.Fprintln(stdout, i18n.T(lang, "cli.lang.show", map[string]string{
+		p.Info(i18n.T(lang, "cli.lang.show", map[string]string{
 			"lang":   lang,
 			"origin": originText,
 		}))
@@ -777,17 +993,17 @@ func runConfigLang(action grammar.Action, dir string, dirErr, loadErr error, con
 
 	value := *action.Arg
 	if !i18n.Supported(value) {
-		return fail(stderr, lang, failure.New(failure.CodeConfigInvalidLang, "error.config.invalid_lang",
+		return fail(p, lang, failure.New(failure.CodeConfigInvalidLang, "error.config.invalid_lang",
 			map[string]string{"lang": value}))
 	}
 	if dirErr != nil {
-		return fail(stderr, lang, dirErr)
+		return fail(p, lang, dirErr)
 	}
 	if loadErr != nil {
 		if failure.Is(loadErr, failure.CodeFormatNewer) {
-			return fail(stderr, lang, loadErr)
+			return fail(p, lang, loadErr)
 		}
-		return fail(stderr, lang, failure.New(failure.CodeConfigUnreadable, "error.config.unreadable",
+		return fail(p, lang, failure.New(failure.CodeConfigUnreadable, "error.config.unreadable",
 			map[string]string{"file": configPath}))
 	}
 
@@ -796,17 +1012,17 @@ func runConfigLang(action grammar.Action, dir string, dirErr, loadErr error, con
 	}
 	cfg.Lang = value
 	if err := config.Save(dir, cfg); err != nil {
-		return fail(stderr, lang, err)
+		return fail(p, lang, err)
 	}
 
-	fmt.Fprintln(stdout, i18n.T(value, "cli.lang.set", map[string]string{"lang": value}))
+	p.Info(i18n.T(value, "cli.lang.set", map[string]string{"lang": value}))
 	return 0
 }
 
 // warnConfigIgnored writes one translated warning; the reason never repeats
 // the path already shown by {file}.
-func warnConfigIgnored(stderr io.Writer, lang, path string, err error) {
-	fmt.Fprintln(stderr, i18n.T(lang, "cli.config.ignored", map[string]string{
+func warnConfigIgnored(p *ui.Printer, lang, path string, err error) {
+	p.Warn(i18n.T(lang, "cli.config.ignored", map[string]string{
 		"file":   path,
 		"reason": configReason(lang, err),
 	}))
@@ -835,18 +1051,18 @@ func configReason(lang string, err error) string {
 }
 
 // writeHelp prints the help text in lang.
-func writeHelp(w io.Writer, lang string) {
-	fmt.Fprintln(w, i18n.T(lang, "cli.help", nil))
+func writeHelp(p *ui.Printer, lang string) {
+	p.Info(i18n.T(lang, "cli.help", nil))
 }
 
 // writeVersion prints the version in lang.
-func writeVersion(w io.Writer, lang string) {
-	fmt.Fprintln(w, i18n.T(lang, "cli.version", map[string]string{"version": version.Version}))
+func writeVersion(p *ui.Printer, lang string) {
+	p.Info(i18n.T(lang, "cli.version", map[string]string{"version": version.Version}))
 }
 
 // fail prints a translated failure to stderr and returns its exit code.
-func fail(stderr io.Writer, lang string, err error) int {
-	printFailure(stderr, lang, err)
+func fail(p *ui.Printer, lang string, err error) int {
+	printFailure(p, lang, err)
 
 	var ferr *failure.Error
 	if !errors.As(err, &ferr) {
@@ -856,14 +1072,14 @@ func fail(stderr io.Writer, lang string, err error) int {
 }
 
 // printFailure writes one failure, translated when it carries a dictionary key.
-func printFailure(stderr io.Writer, lang string, err error) {
+func printFailure(p *ui.Printer, lang string, err error) {
 	var ferr *failure.Error
 	if !errors.As(err, &ferr) {
-		fmt.Fprintln(stderr, err)
+		p.Error(err.Error())
 		return
 	}
 
-	fmt.Fprintln(stderr, i18n.T(lang, ferr.Key, ferr.Params))
+	p.Error(i18n.T(lang, ferr.Key, ferr.Params))
 }
 
 // exitCode maps a failure to the process exit code: usage errors return 2;
@@ -883,6 +1099,7 @@ func exitCode(err *failure.Error) int {
 		failure.CodeCLIMultipleActions,
 		failure.CodeCLIDuplicateFlag,
 		failure.CodeCLIInvalidValue,
+		failure.CodeCLIFlagConflict,
 		failure.CodeConfigInvalidLang,
 		failure.CodeProjectInvalidName,
 		failure.CodeRepoInvalidName:

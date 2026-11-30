@@ -12,6 +12,27 @@ func strPtr(s string) *string {
 	return &s
 }
 
+func TestColorFlags(t *testing.T) {
+	inv, err := Parse([]string{"--colorfull", "--help"})
+	if err != nil || !inv.Global.Colorfull || !inv.Global.Help {
+		t.Errorf("--colorfull = %+v, %v", inv.Global, err)
+	}
+
+	inv, err = Parse([]string{"--offcolor", "project", ":new", "x"})
+	if err != nil || !inv.Global.Offcolor || inv.Subject != "project" {
+		t.Errorf("--offcolor = %+v, %v", inv.Global, err)
+	}
+
+	_, err = Parse([]string{"--colorfull", "--offcolor", "project", ":new", "x"})
+	var ferr *failure.Error
+	if !errors.As(err, &ferr) {
+		t.Fatalf("conflict error = %v", err)
+	}
+	if ferr.Code != failure.CodeCLIFlagConflict || ferr.Key != "error.cli.flag_conflict" {
+		t.Errorf("conflict = %q, %q", ferr.Code, ferr.Key)
+	}
+}
+
 func argEqual(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil

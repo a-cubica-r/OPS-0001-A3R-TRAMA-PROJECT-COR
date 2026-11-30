@@ -357,13 +357,28 @@ func (m *Manager) create(entry Entry, strategy linkfs.Strategy, g *guard.Guard, 
 // Undo removes every entry of agent from disk and state. Edited copies and
 // links that no longer look like ours are left in place with W_LOCAL_EDIT.
 func (m *Manager) Undo(agent string, st *format.State) ([]Warning, error) {
+	return m.undoWhere(st, func(entry format.Materialized) bool {
+		return entry.Agent == agent
+	})
+}
+
+// UndoRepo removes the entries materialized inside repos/<repo> and their
+// bookkeeping, without touching the clone.
+func (m *Manager) UndoRepo(repo string, st *format.State) ([]Warning, error) {
+	prefix := "repos/" + repo + "/"
+	return m.undoWhere(st, func(entry format.Materialized) bool {
+		return entry.Target == "repos/"+repo || strings.HasPrefix(entry.Target, prefix)
+	})
+}
+
+func (m *Manager) undoWhere(st *format.State, match func(format.Materialized) bool) ([]Warning, error) {
 	var warnings []Warning
 	guards := map[string]*guard.Guard{}
 	kept := make([]format.Materialized, 0, len(st.Materialized))
 	var dirs []format.Materialized
 
 	for _, entry := range st.Materialized {
-		if entry.Agent != agent {
+		if !match(entry) {
 			kept = append(kept, entry)
 			continue
 		}

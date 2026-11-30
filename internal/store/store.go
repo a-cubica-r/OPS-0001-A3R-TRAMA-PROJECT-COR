@@ -54,18 +54,23 @@ func ReadFormatted(path string, supported int, v any) error {
 	if err != nil {
 		return err
 	}
+	return DecodeFormatted(data, path, supported, v)
+}
 
+// DecodeFormatted validates the bytes of a format file already read, such as
+// one obtained from a remote object with git show. name is used in errors.
+func DecodeFormatted(data []byte, name string, supported int, v any) error {
 	var header struct {
 		Format int `json:"format"`
 	}
 	if err := json.Unmarshal(data, &header); err != nil || header.Format <= 0 {
-		return formatInvalid(path)
+		return formatInvalid(name)
 	}
 	if header.Format > supported {
-		return formatNewer(path, header.Format, supported)
+		return formatNewer(name, header.Format, supported)
 	}
 
-	return decodeStrict(data, path, v)
+	return decodeStrict(data, name, v)
 }
 
 func decodeStrict(data []byte, path string, v any) error {

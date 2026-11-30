@@ -13,9 +13,11 @@ import (
 
 // Globals are the global flags, accepted only before the subject.
 type Globals struct {
-	Help    bool
-	Version bool
-	Lang    string
+	Help      bool
+	Version   bool
+	Colorfull bool
+	Offcolor  bool
+	Lang      string
 }
 
 // Invocation is a parsed command line.
@@ -147,6 +149,12 @@ func Parse(args []string) (Invocation, error) {
 		case arg == "--version":
 			inv.Global.Version = true
 			i++
+		case arg == "--colorfull":
+			inv.Global.Colorfull = true
+			i++
+		case arg == "--offcolor":
+			inv.Global.Offcolor = true
+			i++
 		case arg == "--lang":
 			if i+1 >= len(args) || !separateValue(args[i+1]) || isSubject(args[i+1]) {
 				return inv, missingValue("--lang")
@@ -163,6 +171,10 @@ func Parse(args []string) (Invocation, error) {
 		default:
 			return inv, unknownFlag(arg)
 		}
+	}
+
+	if inv.Global.Colorfull && inv.Global.Offcolor {
+		return inv, flagConflict()
 	}
 
 	if i >= len(args) {
@@ -329,6 +341,10 @@ func unknownFlag(flag string) *failure.Error {
 func missingValue(flag string) *failure.Error {
 	return failure.New(failure.CodeCLIMissingValue, "error.cli.missing_value",
 		map[string]string{"flag": flag})
+}
+
+func flagConflict() *failure.Error {
+	return failure.New(failure.CodeCLIFlagConflict, "error.cli.flag_conflict", nil)
 }
 
 func duplicateFlag(flag string) *failure.Error {
