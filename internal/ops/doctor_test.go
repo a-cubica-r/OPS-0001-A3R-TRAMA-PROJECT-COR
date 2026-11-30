@@ -34,6 +34,7 @@ func probeFor(t *testing.T) func(driver.Probe) (string, error) {
 }
 
 func TestDoctor(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	for _, name := range []string{"api", "bot"} {
@@ -93,6 +94,7 @@ func TestDoctor(t *testing.T) {
 }
 
 func TestDoctorPointersAndMissingRepo(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 
@@ -129,6 +131,7 @@ func TestDoctorPointersAndMissingRepo(t *testing.T) {
 }
 
 func TestDoctorPointerForeign(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	writePointer(t, filepath.Join(root, "repos", "api"), "https://github.com/x/other")
@@ -153,6 +156,7 @@ func TestDoctorPointerForeign(t *testing.T) {
 }
 
 func TestDoctorWithoutAgents(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	for _, name := range []string{"api", "bot"} {

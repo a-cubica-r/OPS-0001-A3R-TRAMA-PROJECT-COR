@@ -47,7 +47,12 @@ func newRunner(t *testing.T) Runner {
 func TestFullArgs(t *testing.T) {
 	r := &runner{}
 	got := r.fullArgs([]string{"status"})
-	want := []string{"-c", "protocol.ext.allow=never", "status"}
+	want := []string{
+		"-c", "protocol.ext.allow=never",
+		"-c", "gc.auto=0",
+		"-c", "maintenance.auto=false",
+		"status",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("fullArgs = %v, want %v", got, want)
 	}

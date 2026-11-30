@@ -50,6 +50,7 @@ func pushPointerRaw(t *testing.T, r gitx.Runner, bare, content string) {
 }
 
 func TestCheckReposOKReadsRemoteAndKeepsTree(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, api, loom := joinWithRepo(t, r)
 	addPointer(t, r, api, fileURL(loom))
@@ -80,6 +81,7 @@ func TestCheckReposOKReadsRemoteAndKeepsTree(t *testing.T) {
 }
 
 func TestCheckReposMissing(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, _ := joinWithRepo(t, r)
 
@@ -93,6 +95,7 @@ func TestCheckReposMissing(t *testing.T) {
 }
 
 func TestCheckReposForeign(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, api, _ := joinWithRepo(t, r)
 	addPointer(t, r, api, "https://github.com/other/loom")
@@ -110,6 +113,7 @@ func TestCheckReposForeign(t *testing.T) {
 }
 
 func TestCheckReposInvalid(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, api, _ := joinWithRepo(t, r)
 	pushPointerRaw(t, r, api, `{"format":`)
@@ -124,6 +128,7 @@ func TestCheckReposInvalid(t *testing.T) {
 }
 
 func TestCheckReposNewerFormatIsInvalid(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, api, _ := joinWithRepo(t, r)
 	pushPointerRaw(t, r, api, `{"format":2,"loom":"https://github.com/x/loom"}`)
@@ -138,6 +143,7 @@ func TestCheckReposNewerFormatIsInvalid(t *testing.T) {
 }
 
 func TestCheckReposUnreachable(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, _ := joinWithRepo(t, r)
 
@@ -161,6 +167,7 @@ func TestCheckReposUnreachable(t *testing.T) {
 }
 
 func TestCheckReposNoClone(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, _ := joinWithRepo(t, r)
 	if err := os.RemoveAll(filepath.Join(root, "repos", "api")); err != nil {

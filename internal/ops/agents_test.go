@@ -51,6 +51,7 @@ func newAgentProject(t *testing.T, r gitx.Runner) (root, loom string) {
 }
 
 func TestAddAgentRepoAll(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, loom := newAgentProject(t, r)
 
@@ -100,6 +101,7 @@ func TestAddAgentRepoAll(t *testing.T) {
 }
 
 func TestAddAgentRepoList(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 
@@ -121,6 +123,7 @@ func TestAddAgentRepoList(t *testing.T) {
 }
 
 func TestAddAgentProject(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 
@@ -158,6 +161,7 @@ func TestAddAgentProject(t *testing.T) {
 }
 
 func TestAddAgentErrors(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 
@@ -192,6 +196,7 @@ func TestAddAgentErrors(t *testing.T) {
 }
 
 func TestAddAgentMissingClone(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	if err := os.RemoveAll(filepath.Join(root, "repos", "api")); err != nil {
@@ -205,6 +210,7 @@ func TestAddAgentMissingClone(t *testing.T) {
 }
 
 func TestAddAgentSkillMissing(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 
@@ -223,6 +229,7 @@ func TestAddAgentSkillMissing(t *testing.T) {
 }
 
 func TestRemoveAgent(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 
@@ -263,6 +270,7 @@ func TestRemoveAgent(t *testing.T) {
 }
 
 func TestRemoveAgentKeepsPreexistingEmptyDir(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	preexisting := filepath.Join(root, "repos", "api", ".claude")
@@ -320,6 +328,7 @@ func TestRemoveAgentKeepsPreexistingEmptyDir(t *testing.T) {
 }
 
 func TestListAgents(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 

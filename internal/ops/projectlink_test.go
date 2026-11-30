@@ -23,6 +23,7 @@ func readState(t *testing.T, root string) format.State {
 }
 
 func TestLinkProjectRegeneratesChangedSources(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, loom := newAgentProject(t, r)
 	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
@@ -68,6 +69,7 @@ func TestLinkProjectRegeneratesChangedSources(t *testing.T) {
 }
 
 func TestLinkProjectKeepsEditedFile(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
@@ -99,6 +101,7 @@ func TestLinkProjectKeepsEditedFile(t *testing.T) {
 }
 
 func TestUnlinkProjectRestoresRepos(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	repo := filepath.Join(root, "repos", "api")
@@ -146,6 +149,7 @@ func TestUnlinkProjectRestoresRepos(t *testing.T) {
 }
 
 func TestStatusProject(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, loom := newAgentProject(t, r)
 	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
@@ -217,6 +221,7 @@ func TestStatusProject(t *testing.T) {
 }
 
 func TestLinkProjectWithoutAgents(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 

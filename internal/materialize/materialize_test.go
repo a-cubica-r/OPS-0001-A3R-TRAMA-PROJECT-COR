@@ -99,7 +99,7 @@ func planApply(t *testing.T, m *materialize.Manager, agent, mode, dest string, k
 	if !ok {
 		t.Fatalf("driver %q not found", agent)
 	}
-	entries, err := m.Plan(d, mode, dest, k)
+	entries, planWarnings, err := m.Plan(d, mode, dest, k)
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -107,6 +107,7 @@ func planApply(t *testing.T, m *materialize.Manager, agent, mode, dest string, k
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
+	warnings = append(planWarnings, warnings...)
 	return warnings
 }
 
@@ -442,5 +443,150 @@ func TestUndoRestoresRepo(t *testing.T) {
 	}
 	if status := runGit(t, r, repo, "status", "--porcelain"); status != "" {
 		t.Errorf("git status = %q, want clean", status)
+	}
+}
+
+func TestCanonicalCommandsAndAgents(t *testing.T) {
+	r := runner(t)
+	root, loom, _, st := fixture(t, r)
+	writeFile(t, loom, "knowledge/main/commands/review.md", "---\nname: review\ndescription: Review code\nclaude:\n  allowed-tools: Read\nopencode:\n  agent: build\n---\nBody\n")
+	writeFile(t, loom, "knowledge/main/agents/audit.md", "---\nname: audit\ndescription: Audit code\n---\nAudit body\n")
+	writeFile(t, loom, "knowledge/main/adapters/opencode/commands/review.md", "OVERRIDE\n")
+	writeFile(t, loom, "knowledge/main/commands/broken.md", "---\nname: broken\n---\n")
+
+	m := materialize.New(root, loom, r)
+	d, _ := driver.Lookup("claude")
+	entries, warnings, err := m.Plan(d, "project", ".", knowledge())
+	if err != nil {
+		t.Fatalf("Plan claude: %v", err)
+	}
+	if len(warnings) != 1 || warnings[0].Code != materialize.WCanonicalInvalid {
+		t.Errorf("warnings = %+v, want one W_CANONICAL_INVALID", warnings)
+	}
+	if _, err := m.Apply("claude", entries, &st); err != nil {
+		t.Fatalf("Apply claude: %v", err)
+	}
+	command, err := os.ReadFile(filepath.Join(root, ".claude", "commands", "review.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(command), "allowed-tools: Read") || !strings.Contains(string(command), "Body\n") {
+		t.Errorf("claude command = %q", command)
+	}
+	agent, err := os.ReadFile(filepath.Join(root, ".claude", "agents", "audit.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(agent), "name: audit") {
+		t.Errorf("claude agent = %q", agent)
+	}
+
+	open, _ := driver.Lookup("opencode")
+	entries, _, err = m.Plan(open, "project", ".", knowledge())
+	if err != nil {
+		t.Fatalf("Plan opencode: %v", err)
+	}
+	if _, err := m.Apply("opencode", entries, &st); err != nil {
+		t.Fatalf("Apply opencode: %v", err)
+	}
+	override, err := os.ReadFile(filepath.Join(root, ".opencode", "commands", "review.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(override) != "OVERRIDE\n" {
+		t.Errorf("override = %q", override)
+	}
+	subagent, err := os.ReadFile(filepath.Join(root, ".opencode", "agents", "audit.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(subagent), "mode: subagent") {
+		t.Errorf("opencode subagent = %q", subagent)
+	}
+
+	edited := filepath.Join(root, ".claude", "commands", "review.md")
+	writeFile(t, root, ".claude/commands/review.md", "LOCAL\n")
+	entries, _, err = m.Plan(d, "project", ".", knowledge())
+	if err != nil {
+		t.Fatal(err)
+	}
+	warnings, err = m.Apply("claude", entries, &st)
+	if err != nil {
+		t.Fatalf("Apply edited: %v", err)
+	}
+	var kept bool
+	for _, warning := range warnings {
+		if warning.Code == materialize.WLocalEdit {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Errorf("warnings = %+v, want W_LOCAL_EDIT", warnings)
+	}
+	if data, _ := os.ReadFile(edited); string(data) != "LOCAL\n" {
+		t.Errorf("edited file = %q", data)
+	}
+
+	if _, err := m.Undo("claude", &st); err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "agents", "audit.md")); !os.IsNotExist(err) {
+		t.Error("an unedited generated file survived unlink")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "commands", "review.md")); err != nil {
+		t.Error("the locally edited file was removed")
+	}
+}
+
+func TestCanonicalTrackedTargetSkipped(t *testing.T) {
+	r := runner(t)
+	root, loom, repo, st := fixture(t, r)
+	writeFile(t, loom, "knowledge/main/commands/review.md", "---\nname: review\ndescription: Review\n---\nBody\n")
+	writeFile(t, repo, ".claude/commands/review.md", "USER FILE\n")
+	runGit(t, r, repo, "add", ".claude/commands/review.md")
+	runGit(t, r, repo, "commit", "-m", "user command")
+
+	m := materialize.New(root, loom, r)
+	d, _ := driver.Lookup("claude")
+	entries, _, err := m.Plan(d, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatal(err)
+	}
+	warnings, err := m.Apply("claude", entries, &st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tracked bool
+	for _, warning := range warnings {
+		if warning.Code == materialize.WTargetTracked {
+			tracked = true
+		}
+	}
+	if !tracked {
+		t.Errorf("warnings = %+v, want W_TARGET_TRACKED", warnings)
+	}
+	if data, _ := os.ReadFile(filepath.Join(repo, ".claude", "commands", "review.md")); string(data) != "USER FILE\n" {
+		t.Errorf("tracked file = %q", data)
+	}
+}
+
+func TestCanonicalInvalidIsSkipped(t *testing.T) {
+	r := runner(t)
+	root, loom, _, st := fixture(t, r)
+	writeFile(t, loom, "knowledge/main/commands/broken.md", "not frontmatter\n")
+	m := materialize.New(root, loom, r)
+	d, _ := driver.Lookup("claude")
+	entries, warnings, err := m.Plan(d, "project", ".", knowledge())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || warnings[0].Code != materialize.WCanonicalInvalid {
+		t.Fatalf("warnings = %+v", warnings)
+	}
+	if len(entries) != 3 {
+		t.Errorf("entries = %d, want instructions plus two skills", len(entries))
+	}
+	if _, err := m.Apply("claude", entries, &st); err != nil {
+		t.Fatal(err)
 	}
 }

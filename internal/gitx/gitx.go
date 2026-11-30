@@ -148,10 +148,15 @@ func (r *runner) run(ctx context.Context, dir string, opts Opts, args ...string)
 	return res, failedError(res.Stderr, res.ExitCode)
 }
 
-// fullArgs prepends the protocol restriction to every invocation.
+// fullArgs prepends the protocol restriction and disables background git
+// maintenance on every invocation; the test suite creates many tiny repos.
 func (r *runner) fullArgs(args []string) []string {
-	full := make([]string, 0, len(args)+2)
-	full = append(full, "-c", "protocol.ext.allow=never")
+	full := make([]string, 0, len(args)+6)
+	full = append(full,
+		"-c", "protocol.ext.allow=never",
+		"-c", "gc.auto=0",
+		"-c", "maintenance.auto=false",
+	)
 	return append(full, args...)
 }
 

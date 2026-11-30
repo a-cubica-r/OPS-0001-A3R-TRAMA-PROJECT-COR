@@ -2,6 +2,7 @@
 package format
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -41,6 +42,7 @@ type Skill struct {
 	URL    string `json:"url,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Ref    string `json:"ref,omitempty"`
+	Commit string `json:"commit,omitempty"`
 }
 
 // Knowledge is knowledge.json (§4.2).
@@ -147,11 +149,20 @@ func (m *Manifest) ValidateWith(policy urlnorm.Policy) error {
 			if _, err := urlnorm.NormalizeWith(skill.URL, policy); err != nil {
 				return err
 			}
+			if skill.Path != "" && !isSafeRelative(skill.Path) {
+				return formatInvalid(file)
+			}
 		case "path":
+			if skill.Path == "" || hasControl(skill.Path) {
+				return formatInvalid(file)
+			}
+			if !filepath.IsAbs(skill.Path) && !isSafeRelative(skill.Path) {
+				return formatInvalid(file)
+			}
 		default:
 			return formatInvalid(file)
 		}
-		if skill.Path != "" && !isSafeRelative(skill.Path) {
+		if skill.Path != "" && skill.Source == "git" && !isSafeRelative(skill.Path) {
 			return formatInvalid(file)
 		}
 	}

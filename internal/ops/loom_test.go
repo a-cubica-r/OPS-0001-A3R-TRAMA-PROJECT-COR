@@ -11,11 +11,11 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 )
 
-// newEmptyBare creates a bare repository with no commits, for the loom remote.
+// newEmptyBare creates a bare repository with no commits by copying the fixture.
 func newEmptyBare(t *testing.T, r gitx.Runner) string {
 	t.Helper()
 	bare := filepath.Join(t.TempDir(), "loom.git")
-	run(t, r, "", "init", "--bare", "-b", "main", bare)
+	copyTree(t, templateEmptyBare, bare)
 	return bare
 }
 
@@ -41,6 +41,7 @@ func pushLoom(t *testing.T, r gitx.Runner, root string, opts ops.LoomPushOptions
 }
 
 func TestPushLoomCommitsAndPushes(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)
@@ -69,6 +70,7 @@ func TestPushLoomCommitsAndPushes(t *testing.T) {
 }
 
 func TestPushLoomCustomMessage(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)
@@ -91,6 +93,7 @@ func TestPushLoomCustomMessage(t *testing.T) {
 }
 
 func TestPushLoomUpToDate(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)
@@ -108,6 +111,7 @@ func TestPushLoomUpToDate(t *testing.T) {
 }
 
 func TestPushLoomPushesPendingCommit(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)
@@ -130,6 +134,7 @@ func TestPushLoomPushesPendingCommit(t *testing.T) {
 }
 
 func TestPushLoomBehind(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)
@@ -150,6 +155,7 @@ func TestPushLoomBehind(t *testing.T) {
 }
 
 func TestPushLoomWithoutRemote(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, "")
 	_, err := pushLoom(t, r, root, ops.LoomPushOptions{})
@@ -157,6 +163,7 @@ func TestPushLoomWithoutRemote(t *testing.T) {
 }
 
 func TestPushLoomWithoutIdentity(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, false)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)
@@ -167,6 +174,7 @@ func TestPushLoomWithoutIdentity(t *testing.T) {
 }
 
 func TestPushLoomSecretSuspect(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)

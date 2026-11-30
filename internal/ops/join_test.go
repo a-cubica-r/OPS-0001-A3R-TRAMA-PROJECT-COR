@@ -70,6 +70,7 @@ func addPointer(t *testing.T, r gitx.Runner, bare, loomRef string) {
 }
 
 func TestJoinFromLoom(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	api := newBare(t, r, "api")
 	bot := newBare(t, r, "bot")
@@ -144,6 +145,7 @@ func TestJoinFromLoom(t *testing.T) {
 }
 
 func TestJoinRepoUnreachable(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	api := newBare(t, r, "api")
 	missing := fileURL(filepath.Join(t.TempDir(), "missing.git"))
@@ -185,6 +187,7 @@ func TestJoinRepoUnreachable(t *testing.T) {
 }
 
 func TestJoinLoomNewer(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	loom := newLoomRemote(t, r, "demo", nil, 2)
 	dir := t.TempDir()
@@ -206,6 +209,7 @@ func TestJoinLoomNewer(t *testing.T) {
 }
 
 func TestJoinDestNotEmpty(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	loom := newLoomRemote(t, r, "demo", nil, 1)
 	dir := t.TempDir()
@@ -235,6 +239,7 @@ func TestJoinDestNotEmpty(t *testing.T) {
 }
 
 func TestJoinUnsafeLoomName(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	loom := newLoomRemote(t, r, "..", nil, 1)
 	dir := t.TempDir()
@@ -256,6 +261,7 @@ func TestJoinUnsafeLoomName(t *testing.T) {
 }
 
 func TestJoinFromRepo(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	api := newBare(t, r, "api")
 	bot := newBare(t, r, "bot")
@@ -300,6 +306,7 @@ func TestJoinFromRepo(t *testing.T) {
 }
 
 func TestJoinFromRepoMissingPointer(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	code := newBare(t, r, "api")
 	dir := t.TempDir()
@@ -322,6 +329,7 @@ func TestJoinFromRepoMissingPointer(t *testing.T) {
 }
 
 func TestFetchRepos(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	api := newBare(t, r, "api")
@@ -366,6 +374,7 @@ func TestFetchRepos(t *testing.T) {
 }
 
 func TestFetchReposAllPresent(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	api := newBare(t, r, "api")
@@ -386,6 +395,7 @@ func TestFetchReposAllPresent(t *testing.T) {
 }
 
 func TestFetchReposBadManifestURL(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	manifest := readManifest(t, root)
@@ -398,6 +408,7 @@ func TestFetchReposBadManifestURL(t *testing.T) {
 }
 
 func TestJoinFromRepoPointerNotOurs(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	code := newBare(t, r, "api")
 	clone := filepath.Join(t.TempDir(), "clone")
@@ -419,6 +430,7 @@ func TestJoinFromRepoPointerNotOurs(t *testing.T) {
 }
 
 func TestJoinLoomMissingKnowledge(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	base := t.TempDir()
 	seed := filepath.Join(base, "loom-seed")
@@ -450,6 +462,7 @@ func TestJoinLoomMissingKnowledge(t *testing.T) {
 }
 
 func TestJoinInvalidURL(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	dir := t.TempDir()
 
@@ -466,6 +479,7 @@ func TestJoinInvalidURL(t *testing.T) {
 }
 
 func TestJoinEmptyDirAccepted(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	loom := newLoomRemote(t, r, "demo", nil, 1)
 	dir := t.TempDir()

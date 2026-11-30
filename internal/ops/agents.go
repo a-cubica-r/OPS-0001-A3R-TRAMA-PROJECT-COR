@@ -93,15 +93,17 @@ func AddAgent(r gitx.Runner, opts AgentAddOptions) (AgentAddResult, error) {
 
 	m := materialize.New(root, filepath.Join(root, "loom"), r)
 	var entries []materialize.Entry
+	var planWarnings []materialize.Warning
 	if mode == "project" {
-		entries, err = m.Plan(d, "project", ".", knowledge)
+		entries, planWarnings, err = m.Plan(d, "project", ".", knowledge)
 	} else {
 		for _, name := range names {
-			planned, err := m.Plan(d, "repo", "repos/"+name, knowledge)
+			planned, plannedWarnings, err := m.Plan(d, "repo", "repos/"+name, knowledge)
 			if err != nil {
 				return AgentAddResult{}, err
 			}
 			entries = append(entries, planned...)
+			planWarnings = append(planWarnings, plannedWarnings...)
 		}
 	}
 	if err != nil {
@@ -110,6 +112,7 @@ func AddAgent(r gitx.Runner, opts AgentAddOptions) (AgentAddResult, error) {
 
 	st.Agents[opts.Name] = format.AgentState{Mode: mode, Repos: repos}
 	warnings, applyErr := m.Apply(opts.Name, entries, &st)
+	warnings = append(planWarnings, warnings...)
 	saveErr := saveState(root, st)
 	if applyErr != nil {
 		return AgentAddResult{Name: opts.Name, Mode: mode, Repos: names, Warnings: warnings}, applyErr

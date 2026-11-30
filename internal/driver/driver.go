@@ -22,6 +22,8 @@ type Piece string
 const (
 	Instructions Piece = "instructions"
 	Skills       Piece = "skills"
+	Commands     Piece = "commands"
+	Agents       Piece = "agents"
 )
 
 // Probe describes how to ask an agent for its version.
@@ -47,8 +49,8 @@ var drivers = map[string]Driver{
 		Name:  "claude",
 		Modes: []string{"repo", "project"},
 		Targets: map[string]map[Piece]string{
-			"repo":    {Instructions: "CLAUDE.md", Skills: ".claude/skills"},
-			"project": {Instructions: "CLAUDE.md", Skills: ".claude/skills"},
+			"repo":    {Instructions: "CLAUDE.md", Skills: ".claude/skills", Commands: ".claude/commands", Agents: ".claude/agents"},
+			"project": {Instructions: "CLAUDE.md", Skills: ".claude/skills", Commands: ".claude/commands", Agents: ".claude/agents"},
 		},
 		Prefer: map[Piece][]linkfs.Strategy{
 			Instructions: {linkfs.Reference},
@@ -62,8 +64,8 @@ var drivers = map[string]Driver{
 		Name:  "opencode",
 		Modes: []string{"repo", "project"},
 		Targets: map[string]map[Piece]string{
-			"repo":    {Instructions: "opencode.json", Skills: ".opencode/skills"},
-			"project": {Instructions: "opencode.json", Skills: ".opencode/skills"},
+			"repo":    {Instructions: "opencode.json", Skills: ".opencode/skills", Commands: ".opencode/commands", Agents: ".opencode/agents"},
+			"project": {Instructions: "opencode.json", Skills: ".opencode/skills", Commands: ".opencode/commands", Agents: ".opencode/agents"},
 		},
 		Prefer: map[Piece][]linkfs.Strategy{
 			Instructions: {linkfs.Reference},

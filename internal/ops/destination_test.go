@@ -32,6 +32,7 @@ func newGitRepo(t *testing.T, r gitx.Runner) string {
 }
 
 func TestNewProjectInsideRepo(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := newGitRepo(t, r)
 
@@ -44,6 +45,7 @@ func TestNewProjectInsideRepo(t *testing.T) {
 }
 
 func TestNewProjectInsideRepoSubdir(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := newGitRepo(t, r)
 	sub := filepath.Join(base, "sub")
@@ -60,6 +62,7 @@ func TestNewProjectInsideRepoSubdir(t *testing.T) {
 }
 
 func TestNewProjectNested(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 	first, err := ops.NewProject(r, ops.ProjectNewOptions{Name: "demo", Dir: base})
@@ -82,6 +85,7 @@ func TestNewProjectNested(t *testing.T) {
 }
 
 func TestNewProjectOutsideRepoAndProject(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 
@@ -95,6 +99,7 @@ func TestNewProjectOutsideRepoAndProject(t *testing.T) {
 }
 
 func TestJoinInsideRepo(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := newGitRepo(t, r)
 	missing := fileURL(filepath.Join(t.TempDir(), "missing.git"))
@@ -112,6 +117,7 @@ func TestJoinInsideRepo(t *testing.T) {
 }
 
 func TestJoinInsideRepoSubdir(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := newGitRepo(t, r)
 	sub := filepath.Join(base, "sub")
@@ -133,6 +139,7 @@ func TestJoinInsideRepoSubdir(t *testing.T) {
 }
 
 func TestJoinNested(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 	first, err := ops.NewProject(r, ops.ProjectNewOptions{Name: "demo", Dir: base})

@@ -136,15 +136,18 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 		return ProjectLinkResult{}, err
 	}
 
+	var planWarnings []materialize.Warning
 	for i := range plans {
-		entries, err := planEntries(m, plans[i].driver, plans[i].mode, plans[i].repos, knowledge)
+		entries, plannedWarnings, err := planEntries(m, plans[i].driver, plans[i].mode, plans[i].repos, knowledge)
 		if err != nil {
 			return ProjectLinkResult{}, err
 		}
 		plans[i].entries = entries
+		planWarnings = append(planWarnings, plannedWarnings...)
 	}
 
 	var warnings []materialize.Warning
+	warnings = append(warnings, planWarnings...)
 	for _, plan := range plans {
 		got, err := m.Apply(plan.name, plan.entries, &st)
 		warnings = append(warnings, got...)
@@ -293,19 +296,21 @@ func StatusProject(r gitx.Runner, root string, policy urlnorm.Policy) (ProjectSt
 	return status, nil
 }
 
-func planEntries(m *materialize.Manager, d driver.Driver, mode string, repos []string, knowledge format.Knowledge) ([]materialize.Entry, error) {
+func planEntries(m *materialize.Manager, d driver.Driver, mode string, repos []string, knowledge format.Knowledge) ([]materialize.Entry, []materialize.Warning, error) {
 	if mode == "project" {
 		return m.Plan(d, "project", ".", knowledge)
 	}
 	var entries []materialize.Entry
+	var warnings []materialize.Warning
 	for _, name := range repos {
-		planned, err := m.Plan(d, "repo", "repos/"+name, knowledge)
+		planned, plannedWarnings, err := m.Plan(d, "repo", "repos/"+name, knowledge)
 		if err != nil {
-			return nil, err
+			return nil, warnings, err
 		}
 		entries = append(entries, planned...)
+		warnings = append(warnings, plannedWarnings...)
 	}
-	return entries, nil
+	return entries, warnings, nil
 }
 
 // entryStatus classifies one materialized entry: ok, missing, edited or a

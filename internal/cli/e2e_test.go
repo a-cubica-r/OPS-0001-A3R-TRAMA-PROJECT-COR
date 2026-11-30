@@ -466,6 +466,146 @@ func fileFormatOf(t *testing.T, path string) int {
 	return header.Format
 }
 
+func TestEndToEndM5(t *testing.T) {
+	home := t.TempDir()
+	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = terminalStdin })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	r, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	loomBare := filepath.Join(t.TempDir(), "loom.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", loomBare)
+	skillBare := newSkillBare(t, r)
+	loomURL, skillURL := fileURLOf(loomBare), fileURLOf(skillBare)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := runWithPolicy(args, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+		return stdout.String(), stderr.String(), code
+	}
+
+	workA := t.TempDir()
+	t.Chdir(workA)
+	rootA := filepath.Join(workA, "demo")
+	if stdout, stderr, code := run("project", ":new", "--loom-remote", loomURL, "demo"); code != 0 || stderr != "" {
+		t.Fatalf("A project :new = %q/%q/%d", stdout, stderr, code)
+	}
+	t.Chdir(rootA)
+	stdout, stderr, code := run("skill", ":add", skillURL)
+	if code != 0 || !strings.Contains(stdout, i18n.T("en", "cli.skill.add.done", map[string]string{"skill": "alpha"})) {
+		t.Fatalf("A skill :add = %q/%q/%d", stdout, stderr, code)
+	}
+	if !strings.Contains(stderr, i18n.T("en", "warn.skill.scripts", map[string]string{"files": "run.sh"})) {
+		t.Errorf("A skill :add warnings = %q, want the script notice", stderr)
+	}
+
+	loom := filepath.Join(rootA, "loom")
+	for _, dir := range []string{
+		"knowledge/main/commands",
+		"knowledge/main/agents",
+		"knowledge/main/adapters/opencode/commands",
+	} {
+		if err := os.MkdirAll(filepath.Join(loom, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeRepoFile(t, loom, "knowledge/main/commands/review.md",
+		"---\nname: review\ndescription: Review code\nclaude:\n  allowed-tools: Read\nopencode:\n  agent: build\n---\nReview body\n")
+	writeRepoFile(t, loom, "knowledge/main/agents/audit.md",
+		"---\nname: audit\ndescription: Audit code\n---\nAudit body\n")
+	writeRepoFile(t, loom, "knowledge/main/adapters/opencode/commands/review.md", "OVERRIDE\n")
+
+	for _, agent := range []string{"claude", "opencode"} {
+		if stdout, stderr, code := run("agent", ":add", "--mode", "project", agent); code != 0 || stderr != "" {
+			t.Fatalf("A agent :add %s = %q/%q/%d", agent, stdout, stderr, code)
+		}
+	}
+	if stdout, stderr, code := run("loom", ":push"); code != 0 || stderr != "" {
+		t.Fatalf("A loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+
+	joinDir := t.TempDir()
+	t.Chdir(workA)
+	if stdout, stderr, code := run("project", ":join", "--dir", joinDir, loomURL); code != 0 || stderr != "" {
+		t.Fatalf("B project :join = %q/%q/%d", stdout, stderr, code)
+	}
+	rootB := filepath.Join(joinDir, "demo")
+	t.Chdir(rootB)
+	for _, agent := range []string{"claude", "opencode"} {
+		if stdout, stderr, code := run("agent", ":add", "--mode", "project", agent); code != 0 || stderr != "" {
+			t.Fatalf("B agent :add %s = %q/%q/%d", agent, stdout, stderr, code)
+		}
+	}
+
+	for _, rel := range []string{
+		".claude/skills/alpha/SKILL.md",
+		".claude/commands/review.md",
+		".claude/agents/audit.md",
+		".opencode/commands/review.md",
+		".opencode/agents/audit.md",
+	} {
+		if _, err := os.Stat(filepath.Join(rootB, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("B is missing %s: %v", rel, err)
+		}
+	}
+	override, err := os.ReadFile(filepath.Join(rootB, ".opencode", "commands", "review.md"))
+	if err != nil || string(override) != "OVERRIDE\n" {
+		t.Errorf("B override = %q, %v", override, err)
+	}
+
+	stdout, stderr, code = run("skill", ":list")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "alpha") {
+		t.Fatalf("B skill :list = %q/%q/%d", stdout, stderr, code)
+	}
+
+	stdout, stderr, code = run("skill", ":remove", "alpha")
+	if code != 0 || stderr != "" {
+		t.Fatalf("B skill :remove = %q/%q/%d", stdout, stderr, code)
+	}
+	for _, rel := range []string{".claude/skills/alpha", ".opencode/skills/alpha"} {
+		if _, err := os.Stat(filepath.Join(rootB, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Errorf("B still has %s after removal", rel)
+		}
+	}
+}
+
+// newSkillBare creates a bare repo with a valid SKILL.md and one script.
+func newSkillBare(t *testing.T, r gitx.Runner) string {
+	t.Helper()
+	base := t.TempDir()
+	seed := filepath.Join(base, "seed")
+	runGit(t, r, "", "init", "-b", "main", seed)
+	writeRepoFile(t, seed, "SKILL.md", "---\nname: alpha\ndescription: Alpha skill\n---\n# Alpha\n")
+	writeRepoFile(t, seed, "run.sh", "#!/bin/sh\n")
+	runGit(t, r, seed, "add", "-A")
+	runGit(t, r, seed, "commit", "-m", "skill")
+	bare := filepath.Join(base, "skill.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", bare)
+	runGit(t, r, seed, "remote", "add", "origin", "--", bare)
+	runGit(t, r, seed, "push", "-u", "origin", "main")
+	return bare
+}
+
 func runGit(t *testing.T, r gitx.Runner, dir string, args ...string) string {
 	t.Helper()
 

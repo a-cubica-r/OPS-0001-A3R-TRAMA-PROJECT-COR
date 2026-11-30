@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/canonical"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
@@ -26,6 +27,14 @@ const (
 	WTargetExists     = "W_TARGET_EXISTS"
 	WLocalEdit        = "W_LOCAL_EDIT"
 	WStrategyFallback = "W_STRATEGY_FALLBACK"
+	WCanonicalInvalid = "W_CANONICAL_INVALID"
+)
+
+// Skill finding/warning codes.
+const (
+	WSkillScripts     = "W_SKILL_SCRIPTS"
+	WSkillLocalSource = "W_SKILL_LOCAL_SOURCE"
+	WSkillLinkSkipped = "W_SKILL_LINK_SKIPPED"
 )
 
 // Kind values stored in state.materialized.
@@ -85,9 +94,9 @@ func New(root, loom string, r gitx.Runner) *Manager {
 
 // Plan builds the entries for one driver, mode and destination. dest is a
 // project-relative slash path ("repos/api") or "." for the project root.
-func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) ([]Entry, error) {
+func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) ([]Entry, []Warning, error) {
 	if mode != "repo" && mode != "project" {
-		return nil, fmt.Errorf("unknown agent mode %q", mode)
+		return nil, nil, fmt.Errorf("unknown agent mode %q", mode)
 	}
 	dest = cleanDest(dest)
 	absDest := m.Root
@@ -99,7 +108,7 @@ func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) (
 	if target := d.Targets[mode][driver.Instructions]; target != "" {
 		content, err := driver.RenderInstructions(d, mode, absDest, m.LoomDir, k)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		entries = append(entries, Entry{
 			Target:   joinRel(dest, target),
@@ -115,12 +124,12 @@ func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) (
 	if target := d.Targets[mode][driver.Skills]; target != "" {
 		ids, err := driver.SelectedSkills(k, m.LoomDir)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, id := range ids {
 			source := filepath.Join(m.LoomDir, "skills", id)
 			if info, err := os.Stat(filepath.Join(source, "SKILL.md")); err != nil || info.IsDir() {
-				return nil, failure.New(failure.CodeSkillMissing, "error.skill.missing",
+				return nil, nil, failure.New(failure.CodeSkillMissing, "error.skill.missing",
 					map[string]string{"skill": id})
 			}
 			prefer := d.Prefer[driver.Skills]
@@ -138,7 +147,77 @@ func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) (
 			})
 		}
 	}
-	return entries, nil
+
+	canonicalEntries, warnings, err := m.canonicalEntries(d, mode, dest)
+	if err != nil {
+		return nil, warnings, err
+	}
+	return append(entries, canonicalEntries...), warnings, nil
+}
+
+// canonicalEntries translates commands and subagents for one driver. Invalid
+// canonical files are skipped with W_CANONICAL_INVALID.
+func (m *Manager) canonicalEntries(d driver.Driver, mode, dest string) ([]Entry, []Warning, error) {
+	var entries []Entry
+	var warnings []Warning
+	for _, piece := range []struct {
+		name     driver.Piece
+		subagent bool
+	}{
+		{driver.Commands, false},
+		{driver.Agents, true},
+	} {
+		targetDir := d.Targets[mode][piece.name]
+		if targetDir == "" {
+			continue
+		}
+		base := filepath.Join(m.LoomDir, "knowledge", "main", string(piece.name))
+		files, err := os.ReadDir(base)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, warnings, err
+		}
+		for _, file := range files {
+			if file.IsDir() || !strings.EqualFold(path.Ext(file.Name()), ".md") {
+				continue
+			}
+			name := strings.TrimSuffix(file.Name(), path.Ext(file.Name()))
+			rel := path.Join("knowledge/main", string(piece.name), file.Name())
+			data, err := os.ReadFile(filepath.Join(base, file.Name()))
+			if err != nil {
+				return nil, warnings, err
+			}
+			doc, err := canonical.Parse(data)
+			if err != nil || !format.SafeName(name) {
+				warnings = append(warnings, Warning{Code: WCanonicalInvalid,
+					Params: map[string]string{"path": rel}})
+				continue
+			}
+
+			content, err := doc.Render(d.Name, piece.subagent)
+			if err != nil {
+				return nil, warnings, err
+			}
+			override := filepath.Join(m.LoomDir, "knowledge", "main", "adapters", d.Role,
+				string(piece.name), file.Name())
+			if overrideData, err := os.ReadFile(override); err == nil {
+				content = overrideData
+			}
+
+			entries = append(entries, Entry{
+				Target:   joinRel(dest, path.Join(targetDir, file.Name())),
+				Kind:     FileKind,
+				Strategy: linkfs.Copy,
+				Prefer:   []linkfs.Strategy{linkfs.Copy},
+				Agent:    d.Name,
+				Hash:     linkfs.HashBytes(content),
+				Content:  content,
+			})
+		}
+	}
+	return entries, warnings, nil
 }
 
 // Apply creates or refreshes the entries and records them in st.
@@ -211,7 +290,7 @@ func (m *Manager) applyEntry(entry Entry, st *format.State, guards map[string]*g
 			}
 
 			desired := entry.Hash
-			if strategy == linkfs.Copy {
+			if strategy == linkfs.Copy && entry.Source != "" {
 				desired, err = linkfs.HashTree(entry.Source)
 				if err != nil {
 					return nil, err
@@ -341,6 +420,12 @@ func (m *Manager) create(entry Entry, strategy linkfs.Strategy, g *guard.Guard, 
 		return "", nil
 
 	case linkfs.Copy:
+		if entry.Source == "" {
+			if err := m.write(abs, entry.Content); err != nil {
+				return "", err
+			}
+			return entry.Hash, nil
+		}
 		if g != nil {
 			return g.CopyTree(rel, entry.Source)
 		}
@@ -368,6 +453,14 @@ func (m *Manager) UndoRepo(repo string, st *format.State) ([]Warning, error) {
 	prefix := "repos/" + repo + "/"
 	return m.undoWhere(st, func(entry format.Materialized) bool {
 		return entry.Target == "repos/"+repo || strings.HasPrefix(entry.Target, prefix)
+	})
+}
+
+// UndoSkill removes every materialization of one skill id, wherever it lives.
+func (m *Manager) UndoSkill(id string, st *format.State) ([]Warning, error) {
+	suffix := "/skills/" + id
+	return m.undoWhere(st, func(entry format.Materialized) bool {
+		return entry.Target == "skills/"+id || strings.HasSuffix(entry.Target, suffix)
 	})
 }
 

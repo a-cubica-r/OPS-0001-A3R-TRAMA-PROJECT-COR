@@ -3,6 +3,7 @@ package ops
 import "testing"
 
 func TestClassifyVersion(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		output string
 		tested string

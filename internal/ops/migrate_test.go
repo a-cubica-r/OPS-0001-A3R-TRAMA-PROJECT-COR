@@ -49,6 +49,7 @@ func readFile(t *testing.T, path string) []byte {
 }
 
 func TestCreateBackupCopiesEverything(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := backupFixture(t, r)
 	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
@@ -88,6 +89,7 @@ func TestCreateBackupCopiesEverything(t *testing.T) {
 }
 
 func TestBackupRetentionAndForeignFolders(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := backupFixture(t, r)
 	base := filepath.Join(root, ".trama", "backup")
@@ -126,6 +128,7 @@ func TestBackupRetentionAndForeignFolders(t *testing.T) {
 }
 
 func TestRestoreBackup(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := backupFixture(t, r)
 

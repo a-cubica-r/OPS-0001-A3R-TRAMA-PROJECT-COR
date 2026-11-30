@@ -26,6 +26,7 @@ func (p *probeRunner) Run(ctx context.Context, dir string, opts gitx.Opts, args 
 }
 
 func TestPublicRepoPrivateLoom(t *testing.T) {
+	t.Parallel()
 	private := failure.New(failure.CodeGitAuth, "error.git.auth", nil)
 
 	cases := []struct {

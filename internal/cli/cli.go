@@ -137,6 +137,16 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runAgentList(lang, p)
 		}
 	}
+	if inv.Subject == "skill" {
+		switch inv.Actions[0].Name {
+		case "add":
+			return runSkillAdd(inv.Actions[0], lang, p, policy)
+		case "list":
+			return runSkillList(lang, p, policy)
+		case "remove":
+			return runSkillRemove(inv.Actions[0], lang, p, policy)
+		}
+	}
 
 	action := inv.Actions[0]
 	return fail(p, lang, failure.New(failure.CodeCLINotImplemented, "error.cli.not_implemented",
@@ -629,6 +639,105 @@ func runProjectMigrate(action grammar.Action, lang string, p *ui.Printer, policy
 	return 0
 }
 
+// runSkillAdd copies a skill into the pool and re-materializes.
+func runSkillAdd(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	origin := ""
+	if action.Arg != nil {
+		origin = *action.Arg
+	}
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	from := action.Mod("from")
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.clone", interactive)
+	result, err := ops.AddSkill(runner, ops.SkillAddOptions{
+		Root:        root,
+		Origin:      origin,
+		From:        from,
+		Path:        action.Mod("path"),
+		Ref:         action.Mod("ref"),
+		Interactive: interactive,
+		URLPolicy:   policy,
+	})
+	stop()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	p.OK(i18n.T(lang, "cli.skill.add.done", map[string]string{"skill": result.ID}))
+	writeMaterializeWarnings(p, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.skill.push", nil))
+	return 0
+}
+
+// runSkillList prints the pool and where each skill is selected.
+func runSkillList(lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	root, err := project.Locate(cwd)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	skills, err := ops.ListSkills(root, policy)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if len(skills) == 0 {
+		p.Info(i18n.T(lang, "cli.skill.list.empty", nil))
+		return 0
+	}
+	yes, no := i18n.T(lang, "cli.yes", nil), i18n.T(lang, "cli.no", nil)
+	rows := [][]string{{
+		i18n.T(lang, "cli.skill.list.id", nil),
+		i18n.T(lang, "cli.skill.list.source", nil),
+		i18n.T(lang, "cli.skill.list.ref", nil),
+		i18n.T(lang, "cli.skill.list.selected", nil),
+		i18n.T(lang, "cli.skill.list.agents", nil),
+	}}
+	for _, skill := range skills {
+		selected := no
+		if skill.Selected {
+			selected = yes
+		}
+		agents := strings.Join(skill.Agents, ", ")
+		if agents == "" {
+			agents = i18n.T(lang, "cli.value.none", nil)
+		}
+		rows = append(rows, []string{skill.ID, skill.Source, skill.Ref, selected, agents})
+	}
+	p.Table(rows)
+	return 0
+}
+
+// runSkillRemove undoes a skill and removes it from the pool and selections.
+func runSkillRemove(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	id := ""
+	if action.Arg != nil {
+		id = *action.Arg
+	}
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	result, err := ops.RemoveSkill(runner, root, id, policy)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	p.OK(i18n.T(lang, "cli.skill.remove.done", map[string]string{"skill": result.ID}))
+	writeMaterializeWarnings(p, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.skill.push", nil))
+	return 0
+}
+
 // runRepoAdd clones a repository and records it in the loom manifest.
 func runRepoAdd(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	url := ""
@@ -1025,6 +1134,14 @@ func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize
 				"to":   strategyName(lang, warning.Params["to"]),
 			}
 			p.Warn(i18n.T(lang, "warn.strategy.fallback", params))
+		case materialize.WCanonicalInvalid:
+			p.Warn(i18n.T(lang, "warn.canonical.invalid", warning.Params))
+		case materialize.WSkillScripts:
+			p.Warn(i18n.T(lang, "warn.skill.scripts", warning.Params))
+		case materialize.WSkillLocalSource:
+			p.Warn(i18n.T(lang, "warn.skill.local_source", warning.Params))
+		case materialize.WSkillLinkSkipped:
+			p.Warn(i18n.T(lang, "warn.skill.link_skipped", warning.Params))
 		}
 	}
 }

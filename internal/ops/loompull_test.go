@@ -40,6 +40,7 @@ func pullLoom(t *testing.T, r gitx.Runner, root string) (ops.LoomPullResult, err
 }
 
 func TestPullLoomFastForwardRematerializes(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
 
@@ -70,6 +71,7 @@ func TestPullLoomFastForwardRematerializes(t *testing.T) {
 }
 
 func TestPullLoomUpToDate(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, _ := pushedLoom(t, r)
 
@@ -83,6 +85,7 @@ func TestPullLoomUpToDate(t *testing.T) {
 }
 
 func TestPullLoomDirty(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, _ := pushedLoom(t, r)
 	write(t, filepath.Join(root, "loom"), "documents/dirty.md", "dirty\n")
@@ -92,6 +95,7 @@ func TestPullLoomDirty(t *testing.T) {
 }
 
 func TestPullLoomDiverged(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
 
@@ -112,6 +116,7 @@ func TestPullLoomDiverged(t *testing.T) {
 }
 
 func TestPullLoomNewerFormatLeavesTreeUntouched(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
 
@@ -148,6 +153,7 @@ func TestPullLoomNewerFormatLeavesTreeUntouched(t *testing.T) {
 }
 
 func TestPullLoomNewRepoWithoutClone(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
 
@@ -178,6 +184,7 @@ func TestPullLoomNewRepoWithoutClone(t *testing.T) {
 }
 
 func TestPullLoomRemovedRepoUndoesMaterializations(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)
 	root := newLoomProject(t, r, bare)

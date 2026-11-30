@@ -47,6 +47,7 @@ func newRunner(t *testing.T) gitx.Runner {
 }
 
 func TestNewProjectStructure(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 
@@ -206,6 +207,7 @@ func TestNewProjectStructure(t *testing.T) {
 }
 
 func TestNewProjectNonEmpty(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 	root := filepath.Join(base, "demo")
@@ -228,6 +230,7 @@ func TestNewProjectNonEmpty(t *testing.T) {
 }
 
 func TestNewProjectUnsafeName(t *testing.T) {
+	t.Parallel()
 	names := []string{"..", "a/b", "CON", "a ", `a\b`, "."}
 
 	for _, name := range names {
@@ -250,6 +253,7 @@ func TestNewProjectUnsafeName(t *testing.T) {
 }
 
 func TestNewProjectLoomRemoteInvalid(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 
@@ -266,6 +270,7 @@ func TestNewProjectLoomRemoteInvalid(t *testing.T) {
 }
 
 func TestNewProjectLoomRemote(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 
@@ -299,6 +304,7 @@ func TestNewProjectLoomRemote(t *testing.T) {
 }
 
 func TestNewProjectExistingEmptyDir(t *testing.T) {
+	t.Parallel()
 	r := newRunner(t)
 	base := t.TempDir()
 	root := filepath.Join(base, "demo")

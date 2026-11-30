@@ -90,36 +90,26 @@ func fileURL(path string) string {
 	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
-// newBare creates a bare repository on main with one base commit.
+// newBare creates a bare repository on main with one base commit by copying a
+// fixture built once per package.
 func newBare(t *testing.T, r gitx.Runner, name string) string {
 	t.Helper()
-
 	base := t.TempDir()
 	bare := filepath.Join(base, name+".git")
-	run(t, r, "", "init", "--bare", "-b", "main", bare)
-
-	seed := filepath.Join(base, "seed")
-	run(t, r, "", "init", "-b", "main", seed)
-	write(t, seed, "README.md", "base\n")
-	run(t, r, seed, "add", "README.md")
-	run(t, r, seed, "commit", "-m", "base")
-	run(t, r, seed, "remote", "add", "origin", "--", bare)
-	run(t, r, seed, "push", "-u", "origin", "main")
+	copyTree(t, templateBare, bare)
 	return bare
 }
 
 func newProject(t *testing.T, r gitx.Runner, remote string) string {
 	t.Helper()
 
-	result, err := ops.NewProject(r, ops.ProjectNewOptions{
-		Name:       "demo",
-		Dir:        t.TempDir(),
-		LoomRemote: remote,
-	})
-	if err != nil {
-		t.Fatalf("NewProject: %v", err)
+	base := t.TempDir()
+	root := filepath.Join(base, "demo")
+	copyTree(t, templateProject, root)
+	if remote != "" {
+		run(t, r, filepath.Join(root, "loom"), "remote", "add", "origin", "--", remote)
 	}
-	return result.Root
+	return root
 }
 
 func readManifest(t *testing.T, root string) format.Manifest {
@@ -147,6 +137,7 @@ func writeManifest(t *testing.T, root string, manifest format.Manifest) {
 }
 
 func TestAddRepoComplete(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")
@@ -201,6 +192,7 @@ func TestAddRepoComplete(t *testing.T) {
 }
 
 func TestAddRepoAdoptsCloneAndSkipsForeignPush(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")
@@ -260,6 +252,7 @@ func TestAddRepoAdoptsCloneAndSkipsForeignPush(t *testing.T) {
 }
 
 func TestAddRepoPointerForeign(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")
@@ -291,6 +284,7 @@ func TestAddRepoPointerForeign(t *testing.T) {
 }
 
 func TestAddRepoDuplicate(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	api := newBare(t, r, "api")
@@ -313,6 +307,7 @@ func TestAddRepoDuplicate(t *testing.T) {
 }
 
 func TestAddRepoIdentityMissing(t *testing.T) {
+	t.Parallel()
 	identity := newRunnerWithHome(t, true)
 	root := newProject(t, identity, loomURL)
 	bare := newBare(t, identity, "api")
@@ -327,6 +322,7 @@ func TestAddRepoIdentityMissing(t *testing.T) {
 }
 
 func TestAddRepoUnsafeName(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")
@@ -345,6 +341,7 @@ func TestAddRepoUnsafeName(t *testing.T) {
 }
 
 func TestAddRepoInvalidURL(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 
@@ -357,6 +354,7 @@ func TestAddRepoInvalidURL(t *testing.T) {
 }
 
 func TestAddRepoWithoutLoomRemote(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, "")
 	bare := newBare(t, r, "api")
@@ -370,6 +368,7 @@ func TestAddRepoWithoutLoomRemote(t *testing.T) {
 }
 
 func TestListRepos(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	api := newBare(t, r, "api")
@@ -410,6 +409,7 @@ func TestListRepos(t *testing.T) {
 }
 
 func TestRemoveRepo(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")
@@ -463,6 +463,7 @@ func TestRemoveRepo(t *testing.T) {
 }
 
 func TestRemoveRepoNoClone(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")
@@ -487,6 +488,7 @@ func TestRemoveRepoNoClone(t *testing.T) {
 }
 
 func TestRemoveRepoNotFound(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 
@@ -495,6 +497,7 @@ func TestRemoveRepoNotFound(t *testing.T) {
 }
 
 func TestRemoveRepoPointerForeign(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
 	bare := newBare(t, r, "api")

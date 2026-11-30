@@ -56,6 +56,7 @@ func envFrom(values map[string]string) func(string) string {
 }
 
 func TestRun(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		args       []string
@@ -136,8 +137,8 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "known action is not implemented yet",
-			args:       []string{"skill", ":list"},
-			wantStderr: errLine(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "skill", "action": ":list"})),
+			args:       []string{"knowledge", ":import", "x"},
+			wantStderr: errLine(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "knowledge", "action": ":import"})),
 			wantCode:   1,
 		},
 		{
@@ -626,6 +627,7 @@ func TestRepoRemoveWithoutClone(t *testing.T) {
 }
 
 func TestWriteWarnings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		warning ops.Warning
@@ -732,6 +734,7 @@ func TestRepoFetchEmpty(t *testing.T) {
 }
 
 func TestReportFetched(t *testing.T) {
+	t.Parallel()
 	boom := failure.New(failure.CodeGitFailed, "error.git.failed", map[string]string{"stderr": "boom"})
 	repos := []ops.FetchResult{
 		{Name: "api", Path: "/p/api", Cloned: true},
@@ -1288,6 +1291,7 @@ func TestProjectDestinationCLI(t *testing.T) {
 }
 
 func TestConfigLang(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	env := envFrom(map[string]string{
 		"APPDATA":         dir,
@@ -1356,6 +1360,7 @@ func TestConfigLang(t *testing.T) {
 }
 
 func TestConfigReason(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  error
@@ -1393,6 +1398,7 @@ func TestConfigReason(t *testing.T) {
 }
 
 func TestConfigLoadIgnored(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		content      string

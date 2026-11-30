@@ -91,7 +91,7 @@ var Commands = map[string]map[string]ActionSpec{
 		"list":   {Arg: ArgNone},
 	},
 	"skill": {
-		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("git", "git", "path")}},
+		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("git", "git", "path"), "path": free(), "ref": free()}},
 		"list":   {Arg: ArgNone},
 		"remove": {Arg: ArgRequired},
 	},

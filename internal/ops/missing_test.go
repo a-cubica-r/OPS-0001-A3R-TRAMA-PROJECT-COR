@@ -39,6 +39,7 @@ func prepareMissingClone(t *testing.T, r gitx.Runner, root, name string) {
 }
 
 func TestMissingAskYes(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	prepareMissingClone(t, r, root, "api")
@@ -73,6 +74,7 @@ func TestMissingAskYes(t *testing.T) {
 }
 
 func TestMissingAskNo(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	prepareMissingClone(t, r, root, "api")
@@ -103,6 +105,7 @@ func TestMissingAskNo(t *testing.T) {
 }
 
 func TestMissingAskNonInteractive(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	prepareMissingClone(t, r, root, "api")
@@ -125,6 +128,7 @@ func TestMissingAskNonInteractive(t *testing.T) {
 }
 
 func TestMissingFetch(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	prepareMissingClone(t, r, root, "api")
@@ -148,6 +152,7 @@ func TestMissingFetch(t *testing.T) {
 }
 
 func TestMissingAbort(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	prepareMissingClone(t, r, root, "api")
@@ -170,6 +175,7 @@ func TestMissingAbort(t *testing.T) {
 }
 
 func TestMissingFetchFailure(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	prepareMissingClone(t, r, root, "api")
@@ -203,6 +209,7 @@ func TestMissingFetchFailure(t *testing.T) {
 }
 
 func TestLinkMissingAbortDoesNotMaterialize(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
@@ -232,6 +239,7 @@ func TestLinkMissingAbortDoesNotMaterialize(t *testing.T) {
 }
 
 func TestLinkMissingFetch(t *testing.T) {
+	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)
 	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
