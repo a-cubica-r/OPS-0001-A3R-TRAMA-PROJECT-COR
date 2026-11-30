@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,11 +11,13 @@ import (
 	"testing"
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
@@ -111,8 +114,8 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "known action is not implemented yet",
-			args:       []string{"project", ":status"},
-			wantStderr: line(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "project", "action": ":status"})),
+			args:       []string{"skill", ":list"},
+			wantStderr: line(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "skill", "action": ":list"})),
 			wantCode:   1,
 		},
 		{
@@ -550,6 +553,336 @@ func TestReportFetched(t *testing.T) {
 		line(i18n.T("en", "cli.repo.fetch.failed", map[string]string{"count": "1"}))
 	if stdout.String() != wantOut || stderr.String() != wantErr || code != 1 {
 		t.Errorf("report = %q/%q/%d, want %q/%q/1", stdout.String(), stderr.String(), code, wantOut, wantErr)
+	}
+}
+
+func TestAgentCommands(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{
+		Name:       "demo",
+		Dir:        base,
+		LoomRemote: "https://github.com/x/loom",
+	})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(project.Loom, "skills", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project.Loom, "skills", "alpha", "SKILL.md"), []byte("# alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project.Root)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+
+		var stdout, stderr bytes.Buffer
+		code := Run(args, env, &stdout, &stderr)
+		return stdout.String(), stderr.String(), code
+	}
+
+	out, errOut, code := run("agent", ":add", "--mode", "project", "claude")
+	want := line(i18n.T("en", "cli.agent.add.done", map[string]string{
+		"agent": "claude",
+		"mode":  i18n.T("en", "cli.mode.project", nil),
+	})) + line(i18n.T("en", "cli.agent.add.claude_imports", nil))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("agent :add = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+	if _, err := os.Stat(filepath.Join(project.Root, "CLAUDE.md")); err != nil {
+		t.Errorf("CLAUDE.md missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(project.Root, ".claude", "skills", "alpha", "SKILL.md")); err != nil {
+		t.Errorf("skill missing: %v", err)
+	}
+
+	out, errOut, code = run("agent", ":list")
+	want = line(i18n.T("en", "cli.agent.list.entry", map[string]string{
+		"agent": "claude",
+		"state": i18n.T("en", "cli.agent.list.active", nil),
+		"mode":  i18n.T("en", "cli.mode.project", nil),
+		"repos": "-",
+	})) + line(i18n.T("en", "cli.agent.list.entry", map[string]string{
+		"agent": "opencode",
+		"state": i18n.T("en", "cli.agent.list.inactive", nil),
+		"mode":  "-",
+		"repos": "-",
+	}))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("agent :list = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	out, errOut, code = run("agent", ":remove", "claude")
+	want = line(i18n.T("en", "cli.agent.remove.done", map[string]string{"agent": "claude"}))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("agent :remove = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	_, errOut, code = run("agent", ":remove", "claude")
+	want = line(i18n.T("en", "error.agent.not_active", map[string]string{"agent": "claude"}))
+	if errOut != want || code != 1 {
+		t.Errorf("second remove = %q/%d, want %q/1", errOut, code, want)
+	}
+
+	_, errOut, code = run("agent", ":add", "bogus")
+	want = line(i18n.T("en", "error.agent.unknown", map[string]string{"agent": "bogus"}))
+	if errOut != want || code != 1 {
+		t.Errorf("unknown agent = %q/%d, want %q/1", errOut, code, want)
+	}
+
+	_, errOut, code = run("agent", ":add", "--mode", "project", "--repos", "all", "opencode")
+	want = line(i18n.T("en", "error.cli.invalid_value", map[string]string{"flag": "--repos", "value": "all"}))
+	if errOut != want || code != 2 {
+		t.Errorf("project repos = %q/%d, want %q/2", errOut, code, want)
+	}
+}
+
+func TestAgentListEmpty(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{Name: "demo", Dir: base})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+
+	knowledgePath := filepath.Join(project.Loom, "knowledge", "main", "knowledge.json")
+	var knowledge format.Knowledge
+	if err := store.ReadJSON(knowledgePath, &knowledge); err != nil {
+		t.Fatal(err)
+	}
+	knowledge.Agents = []string{}
+	if err := store.WriteJSON(knowledgePath, knowledge); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"agent", ":list"}, env, &stdout, &stderr)
+	want := line(i18n.T("en", "cli.agent.list.empty", nil))
+	if stdout.String() != want || stderr.String() != "" || code != 0 {
+		t.Errorf("list = %q/%q/%d, want %q//0", stdout.String(), stderr.String(), code, want)
+	}
+}
+
+func TestProjectAgentFlow(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{
+		Name:       "demo",
+		Dir:        base,
+		LoomRemote: "https://github.com/x/loom",
+	})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	git := func(dir string, args ...string) {
+		t.Helper()
+		res, err := runner.Run(context.Background(), dir, gitx.Opts{}, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, res.Stderr)
+		}
+	}
+	repo := filepath.Join(project.Root, "repos", "api")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(repo, "init", "-b", "main")
+	git(repo, "config", "user.name", "Trama Test")
+	git(repo, "config", "user.email", "trama@example.com")
+	if err := os.WriteFile(filepath.Join(repo, "user.txt"), []byte("keep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(repo, "add", "user.txt")
+	git(repo, "commit", "-m", "user")
+
+	if err := os.MkdirAll(filepath.Join(project.Loom, "skills", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project.Loom, "skills", "alpha", "SKILL.md"), []byte("# alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(project.Loom, "loom.json")
+	var manifest format.Manifest
+	if err := store.ReadJSON(manifestPath, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Repos = append(manifest.Repos, format.Repo{
+		Name: "api", URL: "https://github.com/x/api", Branch: "main", Knowledge: "main",
+	})
+	if err := store.WriteJSON(manifestPath, manifest); err != nil {
+		t.Fatal(err)
+	}
+	git(project.Loom, "config", "user.name", "Trama Test")
+	git(project.Loom, "config", "user.email", "trama@example.com")
+	git(project.Loom, "add", "-A")
+	git(project.Loom, "commit", "-m", "loom")
+	t.Chdir(project.Root)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := Run(args, env, &stdout, &stderr)
+		return stdout.String(), stderr.String(), code
+	}
+
+	out, errOut, code := run("project", ":link")
+	want := line(i18n.T("en", "cli.project.link.none", nil))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("link without agents = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	out, errOut, code = run("agent", ":add", "claude")
+	want = line(i18n.T("en", "cli.agent.add.done", map[string]string{
+		"agent": "claude", "mode": i18n.T("en", "cli.mode.repo", nil),
+	})) + line(i18n.T("en", "cli.agent.add.repos", map[string]string{"repos": "api"})) +
+		line(i18n.T("en", "cli.agent.add.claude_imports", nil))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("agent :add = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	out, errOut, code = run("project", ":status")
+	want = line(i18n.T("en", "cli.project.status.loom", map[string]string{
+		"branch": "main", "state": i18n.T("en", "cli.project.status.clean", nil),
+	})) + line(i18n.T("en", "cli.project.status.repo", map[string]string{
+		"name": "api", "state": i18n.T("en", "cli.project.status.present", nil),
+	})) + line(i18n.T("en", "cli.project.status.agent", map[string]string{
+		"agent": "claude", "ok": "2", "missing": "0", "edited": "0", "broken": "0",
+	}))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("status = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	out, errOut, code = run("project", ":unlink")
+	want = line(i18n.T("en", "cli.project.unlink.done", map[string]string{"agents": "1"}))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("unlink = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "CLAUDE.md")); !os.IsNotExist(err) {
+		t.Error("unlink left CLAUDE.md")
+	}
+
+	out, errOut, code = run("agent", ":remove", "claude")
+	want = line(i18n.T("en", "cli.agent.remove.done", map[string]string{"agent": "claude"}))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("agent :remove = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+
+	out, errOut, code = run("project", ":link")
+	want = line(i18n.T("en", "cli.project.link.none", nil))
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("link after remove = %q/%q/%d, want %q//0", out, errOut, code, want)
+	}
+}
+
+func TestProjectDoctor(t *testing.T) {
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err := ops.NewProject(runner, ops.ProjectNewOptions{
+		Name:       "demo",
+		Dir:        base,
+		LoomRemote: "https://github.com/x/loom",
+	})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(project.Loom, "skills", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project.Loom, "skills", "alpha", "SKILL.md"), []byte("# alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project.Root)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := Run(args, env, &stdout, &stderr)
+		return stdout.String(), stderr.String(), code
+	}
+	if _, _, code := run("agent", ":add", "--mode", "project", "claude"); code != 0 {
+		t.Fatalf("agent :add exited with %d", code)
+	}
+
+	oldProbe := doctorProbe
+	doctorProbe = func(probe driver.Probe) (string, error) {
+		if probe.Exe == "claude" {
+			return "2.1.268", nil
+		}
+		return "", os.ErrNotExist
+	}
+	t.Cleanup(func() { doctorProbe = oldProbe })
+
+	dirLink, fileLink := linkfs.Capabilities(filepath.Join(project.Root, ".trama"))
+	yes, no := i18n.T("en", "cli.yes", nil), i18n.T("en", "cli.no", nil)
+	dirText, fileText := no, no
+	if dirLink {
+		dirText = yes
+	}
+	if fileLink {
+		fileText = yes
+	}
+	want := line(i18n.T("en", "cli.project.doctor.links", map[string]string{"dir": dirText, "file": fileText})) +
+		line(i18n.T("en", "cli.project.doctor.version", map[string]string{
+			"agent": "claude", "found": "2.1.268", "status": i18n.T("en", "cli.version.ok", nil),
+		})) +
+		line(i18n.T("en", "cli.project.doctor.ok", nil))
+
+	out, errOut, code := run("project", ":doctor")
+	if out != want || errOut != "" || code != 0 {
+		t.Errorf("doctor = %q/%q/%d, want %q//0", out, errOut, code, want)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
@@ -227,4 +228,146 @@ func fileURLOf(path string) string {
 		path = "/" + path
 	}
 	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
+func TestEndToEndM2(t *testing.T) {
+	home := t.TempDir()
+	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = terminalStdin })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+
+	r, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	apiBare := newBareRepo(t, r, "api")
+	botBare := newBareRepo(t, r, "bot")
+	loomBare := filepath.Join(t.TempDir(), "loom.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", loomBare)
+	apiURL, botURL, loomURL := fileURLOf(apiBare), fileURLOf(botBare), fileURLOf(loomBare)
+
+	work := t.TempDir()
+	t.Chdir(work)
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := runWithPolicy(args, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+		return stdout.String(), stderr.String(), code
+	}
+	requireOK := func(name, stdout, stderr string, code int, want string) {
+		t.Helper()
+		if stdout != want || stderr != "" || code != 0 {
+			t.Fatalf("%s = %q/%q/%d, want %q//0", name, stdout, stderr, code, want)
+		}
+	}
+
+	root := filepath.Join(work, "demo")
+	stdout, stderr, code := run("project", ":new", "--loom-remote", loomURL, "demo")
+	requireOK("project :new", stdout, stderr, code,
+		line(i18n.T("en", "cli.project.new.done", map[string]string{"path": root}))+
+			line(i18n.T("en", "cli.project.new.remote", map[string]string{"url": loomURL})))
+	t.Chdir(root)
+	if err := os.MkdirAll(filepath.Join(root, "loom", "skills", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeRepoFile(t, filepath.Join(root, "loom"), "skills/alpha/SKILL.md", "# alpha\n")
+
+	cloneAPI := filepath.Join(root, "repos", "api")
+	cloneBot := filepath.Join(root, "repos", "bot")
+	stdout, stderr, code = run("repo", ":add", apiURL)
+	requireOK("repo :add api", stdout, stderr, code,
+		line(i18n.T("en", "cli.repo.add.done", map[string]string{"name": "api", "path": cloneAPI}))+
+			line(i18n.T("en", "cli.repo.manifest.local", nil)))
+	stdout, stderr, code = run("repo", ":add", botURL)
+	requireOK("repo :add bot", stdout, stderr, code,
+		line(i18n.T("en", "cli.repo.add.done", map[string]string{"name": "bot", "path": cloneBot}))+
+			line(i18n.T("en", "cli.repo.manifest.local", nil)))
+
+	writeRepoFile(t, cloneAPI, "user.txt", "keep api\n")
+	writeRepoFile(t, cloneBot, "user.txt", "keep bot\n")
+	baseline := map[string]string{
+		"api": treeHash(t, cloneAPI),
+		"bot": treeHash(t, cloneBot),
+	}
+
+	stdout, stderr, code = run("agent", ":add", "--mode", "project", "claude")
+	requireOK("agent :add claude", stdout, stderr, code,
+		line(i18n.T("en", "cli.agent.add.done", map[string]string{
+			"agent": "claude", "mode": i18n.T("en", "cli.mode.project", nil),
+		}))+line(i18n.T("en", "cli.agent.add.claude_imports", nil)))
+	if _, err := os.Stat(filepath.Join(root, "CLAUDE.md")); err != nil {
+		t.Errorf("project CLAUDE.md missing: %v", err)
+	}
+
+	stdout, stderr, code = run("agent", ":add", "opencode")
+	requireOK("agent :add opencode", stdout, stderr, code,
+		line(i18n.T("en", "cli.agent.add.done", map[string]string{
+			"agent": "opencode", "mode": i18n.T("en", "cli.mode.repo", nil),
+		}))+line(i18n.T("en", "cli.agent.add.repos", map[string]string{"repos": "api, bot"})))
+
+	if _, stderr, code = run("project", ":status"); code != 0 || stderr != "" {
+		t.Errorf("project :status = %d/%q, want 0 and no stderr", code, stderr)
+	}
+
+	oldProbe := doctorProbe
+	doctorProbe = func(probe driver.Probe) (string, error) {
+		if probe.Exe == "claude" {
+			return "2.1.268", nil
+		}
+		return "2.4.1", nil
+	}
+	out, stderr, code := run("project", ":doctor")
+	doctorProbe = oldProbe
+	if code != 0 || stderr != "" {
+		t.Errorf("project :doctor = %d/%q, want 0 and no stderr", code, stderr)
+	}
+	if !strings.Contains(out, line(i18n.T("en", "cli.project.doctor.duplicate_skills", nil))) {
+		t.Errorf("doctor output %q does not mention the duplicate note", out)
+	}
+
+	stdout, stderr, code = run("project", ":unlink")
+	requireOK("project :unlink", stdout, stderr, code,
+		line(i18n.T("en", "cli.project.unlink.done", map[string]string{"agents": "2"})))
+	for name, dir := range map[string]string{"api": cloneAPI, "bot": cloneBot} {
+		if got := treeHash(t, dir); got != baseline[name] {
+			t.Errorf("%s was not restored by unlink", name)
+		}
+	}
+
+	stdout, stderr, code = run("project", ":link")
+	requireOK("project :link", stdout, stderr, code,
+		line(i18n.T("en", "cli.project.link.done", map[string]string{"agents": "2", "entries": "6"})))
+	for name, dir := range map[string]string{"api": cloneAPI, "bot": cloneBot} {
+		if got := treeHash(t, dir); got == baseline[name] {
+			t.Errorf("%s was not re-materialized by link", name)
+		}
+	}
+
+	stdout, stderr, code = run("agent", ":remove", "opencode")
+	requireOK("agent :remove opencode", stdout, stderr, code,
+		line(i18n.T("en", "cli.agent.remove.done", map[string]string{"agent": "opencode"})))
+	for name, dir := range map[string]string{"api": cloneAPI, "bot": cloneBot} {
+		if got := treeHash(t, dir); got != baseline[name] {
+			t.Errorf("%s was not restored by agent :remove", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".opencode")); !os.IsNotExist(err) {
+			t.Errorf("%s/.opencode still exists", name)
+		}
+	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
@@ -40,11 +41,12 @@ type Guard struct {
 	dir         string
 	interactive bool
 	policy      urlnorm.Policy
+	allowed     map[string]bool
 }
 
 // New returns a guard for the repository at dir.
 func New(r gitx.Runner, dir string) *Guard {
-	return &Guard{runner: r, dir: dir}
+	return &Guard{runner: r, dir: dir, allowed: map[string]bool{pointerFile: true}}
 }
 
 // SetURLPolicy changes the URL policy of pointer validation. Tests use it to
@@ -407,8 +409,8 @@ func TreeHash(dir string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			target, err := os.Readlink(path)
+		if info.Mode()&os.ModeSymlink != 0 || isReparse(info) {
+			target, err := linkfs.LinkTarget(path)
 			if err != nil {
 				return err
 			}

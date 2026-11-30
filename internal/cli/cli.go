@@ -10,13 +10,16 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/project"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
@@ -85,6 +88,18 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 	if inv.Subject == "project" && inv.Actions[0].Name == "join" {
 		return runProjectJoin(inv.Actions[0], lang, stdout, stderr, policy)
 	}
+	if inv.Subject == "project" {
+		switch inv.Actions[0].Name {
+		case "link":
+			return runProjectLink(lang, stdout, stderr, policy)
+		case "unlink":
+			return runProjectUnlink(lang, stdout, stderr)
+		case "status":
+			return runProjectStatus(lang, stdout, stderr, policy)
+		case "doctor":
+			return runProjectDoctor(lang, stdout, stderr, policy)
+		}
+	}
 	if inv.Subject == "repo" {
 		switch inv.Actions[0].Name {
 		case "add":
@@ -95,6 +110,16 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runRepoList(lang, stdout, stderr, policy)
 		case "remove":
 			return runRepoRemove(inv.Actions[0], lang, stdout, stderr, policy)
+		}
+	}
+	if inv.Subject == "agent" {
+		switch inv.Actions[0].Name {
+		case "add":
+			return runAgentAdd(inv.Actions[0], lang, stdout, stderr, policy)
+		case "remove":
+			return runAgentRemove(inv.Actions[0], lang, stdout, stderr)
+		case "list":
+			return runAgentList(lang, stdout, stderr)
 		}
 	}
 
@@ -137,6 +162,174 @@ func runProjectNew(action grammar.Action, lang string, stdout, stderr io.Writer,
 		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.new.remote", map[string]string{"url": remote}))
 	}
 	return 0
+}
+
+// runProjectLink re-materializes every active agent.
+func runProjectLink(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	result, err := ops.LinkProject(runner, ops.ProjectLinkOptions{Root: root, URLPolicy: policy})
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	if result.Agents == 0 {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.link.none", nil))
+		return 0
+	}
+	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.link.done", map[string]string{
+		"agents":  strconv.Itoa(result.Agents),
+		"entries": strconv.Itoa(result.Entries),
+	}))
+	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	return 0
+}
+
+// runProjectUnlink removes every materialization and keeps the agents active.
+func runProjectUnlink(lang string, stdout, stderr io.Writer) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	result, err := ops.UnlinkProject(runner, root)
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	if result.Agents == 0 {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.unlink.none", nil))
+		return 0
+	}
+	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.unlink.done", map[string]string{
+		"agents": strconv.Itoa(result.Agents),
+	}))
+	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	return 0
+}
+
+// runProjectStatus prints the offline status of the loom, repos and agents.
+func runProjectStatus(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	status, err := ops.StatusProject(runner, root, policy)
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+
+	branch := status.Branch
+	if branch == "" {
+		branch = i18n.T(lang, "cli.value.none", nil)
+	}
+	loomState := i18n.T(lang, "cli.project.status.clean", nil)
+	if status.Dirty {
+		loomState = i18n.T(lang, "cli.project.status.dirty", nil)
+	}
+	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.loom", map[string]string{
+		"branch": branch,
+		"state":  loomState,
+	}))
+
+	for _, repo := range status.Repos {
+		state := i18n.T(lang, "cli.project.status.missing", nil)
+		if repo.Present {
+			state = i18n.T(lang, "cli.project.status.present", nil)
+		}
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.repo", map[string]string{
+			"name":  repo.Name,
+			"state": state,
+		}))
+	}
+
+	if len(status.Agents) == 0 {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.no_agents", nil))
+		return 0
+	}
+	for _, agent := range status.Agents {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.status.agent", map[string]string{
+			"agent":   agent.Name,
+			"ok":      strconv.Itoa(agent.OK),
+			"missing": strconv.Itoa(agent.Missing),
+			"edited":  strconv.Itoa(agent.Edited),
+			"broken":  strconv.Itoa(agent.Broken),
+		}))
+	}
+	return 0
+}
+
+// runProjectDoctor prints the diagnostics. Findings are notices, not errors.
+func runProjectDoctor(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	report, err := ops.Doctor(runner, ops.DoctorOptions{
+		Root:      root,
+		URLPolicy: policy,
+		Probe:     doctorProbe,
+	})
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+
+	yes, no := i18n.T(lang, "cli.yes", nil), i18n.T(lang, "cli.no", nil)
+	dirLink, fileLink := no, no
+	if report.LinkDir {
+		dirLink = yes
+	}
+	if report.LinkFile {
+		fileLink = yes
+	}
+	fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.links", map[string]string{
+		"dir":  dirLink,
+		"file": fileLink,
+	}))
+
+	for _, version := range report.Versions {
+		if version.Found == "" {
+			fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.version_unknown", map[string]string{
+				"agent": version.Name,
+			}))
+			continue
+		}
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.version", map[string]string{
+			"agent":  version.Name,
+			"found":  version.Found,
+			"status": i18n.T(lang, "cli.version."+version.Status, nil),
+		}))
+	}
+
+	for _, finding := range report.Findings {
+		fmt.Fprintln(stdout, i18n.T(lang, doctorKey(finding.Code), finding.Params))
+	}
+	if len(report.Findings) == 0 {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.project.doctor.ok", nil))
+	}
+	return 0
+}
+
+func doctorKey(code string) string {
+	switch code {
+	case ops.DoctorRepoMissing:
+		return "cli.project.doctor.repo_missing"
+	case ops.DoctorPointerMissing:
+		return "cli.project.doctor.pointer_missing"
+	case ops.DoctorPointerForeign:
+		return "cli.project.doctor.pointer_foreign"
+	case ops.DoctorPointerInvalid:
+		return "cli.project.doctor.pointer_invalid"
+	case ops.DoctorTargetTracked:
+		return "cli.project.doctor.target_tracked"
+	case ops.DoctorTargetUnexpected:
+		return "cli.project.doctor.target_unexpected"
+	case ops.DoctorMigrationPending:
+		return "cli.project.doctor.migration_pending"
+	case ops.DoctorDuplicateSkills:
+		return "cli.project.doctor.duplicate_skills"
+	default:
+		return code
+	}
 }
 
 // runRepoAdd clones a repository and records it in the loom manifest.
@@ -325,6 +518,155 @@ func reportFetched(lang string, repos []ops.FetchResult, stdout, stderr io.Write
 	return 0
 }
 
+// runAgentAdd activates a declared agent and materializes it.
+func runAgentAdd(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+	name := ""
+	if action.Arg != nil {
+		name = *action.Arg
+	}
+	_, reposSet := action.Modifiers["repos"]
+
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	result, err := ops.AddAgent(runner, ops.AgentAddOptions{
+		Root:        root,
+		Name:        name,
+		Mode:        action.Mod("mode"),
+		Repos:       action.Mod("repos"),
+		ReposSet:    reposSet,
+		Interactive: stdinIsTerminal(),
+		URLPolicy:   policy,
+	})
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+
+	fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.done", map[string]string{
+		"agent": result.Name,
+		"mode":  modeName(lang, result.Mode),
+	}))
+	if result.Mode == "repo" {
+		if len(result.Repos) == 0 {
+			fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.no_repos", nil))
+		} else {
+			fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.repos", map[string]string{
+				"repos": strings.Join(result.Repos, ", "),
+			}))
+		}
+	}
+	if result.Name == "claude" {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.add.claude_imports", nil))
+	}
+	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	return 0
+}
+
+// runAgentRemove deactivates an agent and undoes its materializations.
+func runAgentRemove(action grammar.Action, lang string, stdout, stderr io.Writer) int {
+	name := ""
+	if action.Arg != nil {
+		name = *action.Arg
+	}
+
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	result, err := ops.RemoveAgent(runner, root, name)
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+
+	fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.remove.done", map[string]string{"agent": result.Name}))
+	writeMaterializeWarnings(stderr, lang, result.Warnings)
+	return 0
+}
+
+// runAgentList prints declared and active agents.
+func runAgentList(lang string, stdout, stderr io.Writer) int {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	root, err := project.Locate(cwd)
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	agents, err := ops.ListAgents(root)
+	if err != nil {
+		return fail(stderr, lang, err)
+	}
+	if len(agents) == 0 {
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.list.empty", nil))
+		return 0
+	}
+
+	for _, agent := range agents {
+		stateKey := "cli.agent.list.inactive"
+		mode := i18n.T(lang, "cli.value.none", nil)
+		repos := i18n.T(lang, "cli.value.none", nil)
+		if agent.Active {
+			stateKey = "cli.agent.list.active"
+			mode = modeName(lang, agent.Mode)
+			repos = agent.Repos
+		}
+		fmt.Fprintln(stdout, i18n.T(lang, "cli.agent.list.entry", map[string]string{
+			"agent": agent.Name,
+			"state": i18n.T(lang, stateKey, nil),
+			"mode":  mode,
+			"repos": repos,
+		}))
+	}
+	return 0
+}
+
+func modeName(lang, mode string) string {
+	switch mode {
+	case "repo":
+		return i18n.T(lang, "cli.mode.repo", nil)
+	case "project":
+		return i18n.T(lang, "cli.mode.project", nil)
+	default:
+		return mode
+	}
+}
+
+func strategyName(lang, strategy string) string {
+	switch strategy {
+	case "reference":
+		return i18n.T(lang, "cli.strategy.reference", nil)
+	case "link":
+		return i18n.T(lang, "cli.strategy.link", nil)
+	case "copy":
+		return i18n.T(lang, "cli.strategy.copy", nil)
+	default:
+		return strategy
+	}
+}
+
+// writeMaterializeWarnings prints the notices produced by materialization.
+func writeMaterializeWarnings(stderr io.Writer, lang string, warnings []materialize.Warning) {
+	for _, warning := range warnings {
+		switch warning.Code {
+		case materialize.WTargetTracked:
+			fmt.Fprintln(stderr, i18n.T(lang, "warn.target.tracked", warning.Params))
+		case materialize.WTargetExists:
+			fmt.Fprintln(stderr, i18n.T(lang, "warn.target.exists", warning.Params))
+		case materialize.WLocalEdit:
+			fmt.Fprintln(stderr, i18n.T(lang, "warn.local_edit", warning.Params))
+		case materialize.WStrategyFallback:
+			params := map[string]string{
+				"path": warning.Params["path"],
+				"from": strategyName(lang, warning.Params["from"]),
+				"to":   strategyName(lang, warning.Params["to"]),
+			}
+			fmt.Fprintln(stderr, i18n.T(lang, "warn.strategy.fallback", params))
+		}
+	}
+}
+
 // openProject resolves the project root from the current directory and checks
 // that git is available.
 func openProject() (gitx.Runner, string, error) {
@@ -346,6 +688,10 @@ func openProject() (gitx.Runner, string, error) {
 // stdinIsTerminal reports whether git may prompt on the terminal for
 // credentials. It is a variable so tests can force the non-interactive path.
 var stdinIsTerminal = terminalStdin
+
+// doctorProbe runs an agent version command. Tests replace it; nil uses the
+// production probe.
+var doctorProbe func(driver.Probe) (string, error)
 
 func terminalStdin() bool {
 	info, err := os.Stdin.Stat()

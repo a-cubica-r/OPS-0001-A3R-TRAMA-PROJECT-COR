@@ -49,6 +49,11 @@ const (
 	CodePointerForeign     = "E_POINTER_FOREIGN"
 	CodePointerNotOurs     = "E_POINTER_NOT_OURS"
 	CodePointerMissing     = "E_POINTER_MISSING"
+	CodeAgentNotDeclared   = "E_AGENT_NOT_DECLARED"
+	CodeAgentUnknown       = "E_AGENT_UNKNOWN"
+	CodeAgentActive        = "E_AGENT_ACTIVE"
+	CodeAgentNotActive     = "E_AGENT_NOT_ACTIVE"
+	CodeSkillMissing       = "E_SKILL_MISSING"
 	CodeProjectDirNotEmpty = "E_PROJECT_DIR_NOT_EMPTY"
 	CodeProjectInvalidName = "E_PROJECT_INVALID_NAME"
 )

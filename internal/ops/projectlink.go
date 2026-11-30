@@ -1,0 +1,251 @@
+package ops
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+)
+
+// ProjectLinkOptions are the inputs of project :link.
+type ProjectLinkOptions struct {
+	Root      string
+	URLPolicy urlnorm.Policy
+}
+
+// ProjectLinkResult reports one re-materialization of every active agent.
+type ProjectLinkResult struct {
+	Agents   int
+	Entries  int
+	Warnings []materialize.Warning
+}
+
+// ProjectUnlinkResult reports the undo of every active agent.
+type ProjectUnlinkResult struct {
+	Agents   int
+	Warnings []materialize.Warning
+}
+
+// StatusRepo is one repository line of project :status.
+type StatusRepo struct {
+	Name    string
+	Present bool
+}
+
+// StatusAgent summarizes the materializations of one active agent.
+type StatusAgent struct {
+	Name    string
+	OK      int
+	Missing int
+	Edited  int
+	Broken  int
+}
+
+// ProjectStatus is the offline picture returned by project :status.
+type ProjectStatus struct {
+	Branch string
+	Dirty  bool
+	Repos  []StatusRepo
+	Agents []StatusAgent
+}
+
+// LinkProject re-materializes every active agent. It is idempotent.
+func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, error) {
+	root, err := absoluteRoot(opts.Root)
+	if err != nil {
+		return ProjectLinkResult{}, err
+	}
+	st, err := loadState(root)
+	if err != nil {
+		return ProjectLinkResult{}, err
+	}
+	knowledge, err := loadKnowledge(root)
+	if err != nil {
+		return ProjectLinkResult{}, err
+	}
+
+	m := materialize.New(root, filepath.Join(root, "loom"), r)
+	names := sortedAgentNames(st)
+	var warnings []materialize.Warning
+	for _, name := range names {
+		state := st.Agents[name]
+		d, ok := driver.Lookup(name)
+		if !ok {
+			return ProjectLinkResult{}, agentUnknown(name)
+		}
+		entries, err := planAgent(m, d, state, knowledge, root, opts.URLPolicy)
+		if err != nil {
+			return ProjectLinkResult{}, err
+		}
+		got, err := m.Apply(name, entries, &st)
+		warnings = append(warnings, got...)
+		if err != nil {
+			return ProjectLinkResult{Agents: len(names), Warnings: warnings}, err
+		}
+	}
+	if err := saveState(root, st); err != nil {
+		return ProjectLinkResult{}, err
+	}
+	entries := 0
+	for _, entry := range st.Materialized {
+		if entry.Strategy != materialize.StrategyMkdir {
+			entries++
+		}
+	}
+	return ProjectLinkResult{Agents: len(names), Entries: entries, Warnings: warnings}, nil
+}
+
+// UnlinkProject undoes every materialization and keeps state.agents.
+func UnlinkProject(r gitx.Runner, root string) (ProjectUnlinkResult, error) {
+	dir, err := absoluteRoot(root)
+	if err != nil {
+		return ProjectUnlinkResult{}, err
+	}
+	st, err := loadState(dir)
+	if err != nil {
+		return ProjectUnlinkResult{}, err
+	}
+
+	m := materialize.New(dir, filepath.Join(dir, "loom"), r)
+	names := sortedAgentNames(st)
+	var warnings []materialize.Warning
+	for _, name := range names {
+		got, err := m.Undo(name, &st)
+		warnings = append(warnings, got...)
+		if err != nil {
+			return ProjectUnlinkResult{Agents: len(names), Warnings: warnings}, err
+		}
+	}
+	if err := saveState(dir, st); err != nil {
+		return ProjectUnlinkResult{}, err
+	}
+	return ProjectUnlinkResult{Agents: len(names), Warnings: warnings}, nil
+}
+
+// StatusProject reports the loom, the repos and every materialized entry.
+func StatusProject(r gitx.Runner, root string, policy urlnorm.Policy) (ProjectStatus, error) {
+	dir, err := absoluteRoot(root)
+	if err != nil {
+		return ProjectStatus{}, err
+	}
+	st, err := loadState(dir)
+	if err != nil {
+		return ProjectStatus{}, err
+	}
+	manifest, err := readLoom(filepath.Join(dir, "loom"), policy)
+	if err != nil {
+		return ProjectStatus{}, err
+	}
+
+	status := ProjectStatus{}
+	loom := filepath.Join(dir, "loom")
+	if res, err := r.Run(context.Background(), loom, gitx.Opts{}, "symbolic-ref", "--short", "HEAD"); err == nil {
+		status.Branch = strings.TrimSpace(res.Stdout)
+	}
+	if res, err := r.Run(context.Background(), loom, gitx.Opts{}, "status", "--porcelain"); err == nil {
+		status.Dirty = strings.TrimSpace(res.Stdout) != ""
+	}
+
+	for _, repo := range manifest.Repos {
+		info, err := os.Stat(filepath.Join(dir, "repos", repo.Name))
+		status.Repos = append(status.Repos, StatusRepo{
+			Name:    repo.Name,
+			Present: err == nil && info.IsDir(),
+		})
+	}
+
+	for _, name := range sortedAgentNames(st) {
+		summary := StatusAgent{Name: name}
+		for _, entry := range st.Materialized {
+			if entry.Agent != name || entry.Strategy == materialize.StrategyMkdir {
+				continue
+			}
+			ok, missing, edited, broken := entryStatus(dir, entry)
+			switch {
+			case missing:
+				summary.Missing++
+			case broken:
+				summary.Broken++
+			case edited:
+				summary.Edited++
+			case ok:
+				summary.OK++
+			}
+		}
+		status.Agents = append(status.Agents, summary)
+	}
+	return status, nil
+}
+
+func planAgent(m *materialize.Manager, d driver.Driver, state format.AgentState, knowledge format.Knowledge, root string, policy urlnorm.Policy) ([]materialize.Entry, error) {
+	if state.Mode == "project" {
+		return m.Plan(d, "project", ".", knowledge)
+	}
+	_, names, err := resolveAgentRepos(root, "repo", state.Repos, true, policy)
+	if err != nil {
+		return nil, err
+	}
+	var entries []materialize.Entry
+	for _, name := range names {
+		info, err := os.Stat(filepath.Join(root, "repos", name))
+		if err != nil || !info.IsDir() {
+			return nil, repoNotFound(name)
+		}
+		planned, err := m.Plan(d, "repo", "repos/"+name, knowledge)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, planned...)
+	}
+	return entries, nil
+}
+
+// entryStatus classifies one materialized entry: ok, missing, edited or a
+// broken link.
+func entryStatus(root string, entry format.Materialized) (ok, missing, edited, broken bool) {
+	abs := filepath.Join(root, filepath.FromSlash(entry.Target))
+	info, err := os.Lstat(abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, true, false, false
+		}
+		return false, false, true, false
+	}
+
+	if linkfs.Strategy(entry.Strategy) == linkfs.Link {
+		if !linkfs.IsLink(info) {
+			return false, false, true, false
+		}
+		target, err := linkfs.LinkTarget(abs)
+		if err != nil {
+			return false, false, true, false
+		}
+		if _, err := os.Stat(target); err != nil {
+			return false, false, false, true
+		}
+		return true, false, false, false
+	}
+
+	hash, err := linkfs.HashTree(abs)
+	if err != nil || hash != entry.Hash {
+		return false, false, true, false
+	}
+	return true, false, false, false
+}
+
+func sortedAgentNames(st format.State) []string {
+	names := make([]string, 0, len(st.Agents))
+	for name := range st.Agents {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
