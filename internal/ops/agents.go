@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -22,7 +21,9 @@ type AgentAddOptions struct {
 	Mode        string
 	Repos       string
 	ReposSet    bool
+	Missing     string
 	Interactive bool
+	Confirm     func([]string) (bool, error)
 	URLPolicy   urlnorm.Policy
 }
 
@@ -86,11 +87,8 @@ func AddAgent(r gitx.Runner, opts AgentAddOptions) (AgentAddResult, error) {
 	if err != nil {
 		return AgentAddResult{}, err
 	}
-	for _, name := range names {
-		info, err := os.Stat(filepath.Join(root, "repos", name))
-		if err != nil || !info.IsDir() {
-			return AgentAddResult{}, repoNotFound(name)
-		}
+	if err := ensureClones(r, root, names, opts.Missing, opts.Interactive, opts.Confirm, opts.URLPolicy); err != nil {
+		return AgentAddResult{}, err
 	}
 
 	m := materialize.New(root, filepath.Join(root, "loom"), r)

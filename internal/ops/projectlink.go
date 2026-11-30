@@ -17,8 +17,11 @@ import (
 
 // ProjectLinkOptions are the inputs of project :link.
 type ProjectLinkOptions struct {
-	Root      string
-	URLPolicy urlnorm.Policy
+	Root        string
+	Missing     string
+	Interactive bool
+	Confirm     func([]string) (bool, error)
+	URLPolicy   urlnorm.Policy
 }
 
 // ProjectLinkResult reports one re-materialization of every active agent.
@@ -74,18 +77,49 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 
 	m := materialize.New(root, filepath.Join(root, "loom"), r)
 	names := sortedAgentNames(st)
-	var warnings []materialize.Warning
+
+	type agentPlan struct {
+		name    string
+		driver  driver.Driver
+		mode    string
+		repos   []string
+		entries []materialize.Entry
+	}
+	plans := make([]agentPlan, 0, len(names))
+	var required []string
 	for _, name := range names {
 		state := st.Agents[name]
 		d, ok := driver.Lookup(name)
 		if !ok {
 			return ProjectLinkResult{}, agentUnknown(name)
 		}
-		entries, err := planAgent(m, d, state, knowledge, root, opts.URLPolicy)
+		plan := agentPlan{name: name, driver: d, mode: state.Mode}
+		if state.Mode != "project" {
+			_, repos, err := resolveAgentRepos(root, "repo", state.Repos, true, opts.URLPolicy)
+			if err != nil {
+				return ProjectLinkResult{}, err
+			}
+			plan.repos = repos
+			required = append(required, repos...)
+		}
+		plans = append(plans, plan)
+	}
+
+	if err := ensureClones(r, root, required, opts.Missing, opts.Interactive, opts.Confirm, opts.URLPolicy); err != nil {
+		return ProjectLinkResult{}, err
+	}
+
+	for i := range plans {
+		entries, err := planEntries(m, plans[i].driver, plans[i].mode, plans[i].repos, knowledge)
 		if err != nil {
 			return ProjectLinkResult{}, err
 		}
-		got, err := m.Apply(name, entries, &st)
+		plans[i].entries = entries
+	}
+
+	var warnings []materialize.Warning
+	for _, plan := range plans {
+		got, err := m.Apply(plan.name, plan.entries, &st)
 		warnings = append(warnings, got...)
 		if err != nil {
 			return ProjectLinkResult{Agents: len(names), Warnings: warnings}, err
@@ -185,20 +219,12 @@ func StatusProject(r gitx.Runner, root string, policy urlnorm.Policy) (ProjectSt
 	return status, nil
 }
 
-func planAgent(m *materialize.Manager, d driver.Driver, state format.AgentState, knowledge format.Knowledge, root string, policy urlnorm.Policy) ([]materialize.Entry, error) {
-	if state.Mode == "project" {
+func planEntries(m *materialize.Manager, d driver.Driver, mode string, repos []string, knowledge format.Knowledge) ([]materialize.Entry, error) {
+	if mode == "project" {
 		return m.Plan(d, "project", ".", knowledge)
 	}
-	_, names, err := resolveAgentRepos(root, "repo", state.Repos, true, policy)
-	if err != nil {
-		return nil, err
-	}
 	var entries []materialize.Entry
-	for _, name := range names {
-		info, err := os.Stat(filepath.Join(root, "repos", name))
-		if err != nil || !info.IsDir() {
-			return nil, repoNotFound(name)
-		}
+	for _, name := range repos {
 		planned, err := m.Plan(d, "repo", "repos/"+name, knowledge)
 		if err != nil {
 			return nil, err

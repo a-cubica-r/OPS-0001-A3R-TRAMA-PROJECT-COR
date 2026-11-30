@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
@@ -20,6 +21,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
@@ -884,6 +886,157 @@ func TestProjectDoctor(t *testing.T) {
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("doctor = %q/%q/%d, want %q//0", out, errOut, code, want)
 	}
+}
+
+func TestAgentMissingAskCLI(t *testing.T) {
+	env, project := missingProject(t)
+
+	oldTerminal := stdinIsTerminal
+	oldReader := stdinReader
+	stdinIsTerminal = func() bool { return true }
+	stdinReader = strings.NewReader("y\n")
+	t.Cleanup(func() {
+		stdinIsTerminal = oldTerminal
+		stdinReader = oldReader
+	})
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithPolicy([]string{"agent", ":add", "claude"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+	wantOut := line(i18n.T("en", "cli.agent.add.done", map[string]string{
+		"agent": "claude", "mode": i18n.T("en", "cli.mode.repo", nil),
+	})) + line(i18n.T("en", "cli.agent.add.repos", map[string]string{"repos": "api"})) +
+		line(i18n.T("en", "cli.agent.add.claude_imports", nil))
+	wantErr := line(i18n.T("en", "cli.repo.missing.list", map[string]string{"repos": "api"})) +
+		line(i18n.T("en", "cli.repo.missing.ask", nil))
+	if stdout.String() != wantOut || stderr.String() != wantErr || code != 0 {
+		t.Fatalf("agent :add = %q/%q/%d, want %q/%q/0", stdout.String(), stderr.String(), code, wantOut, wantErr)
+	}
+	if _, err := os.Stat(filepath.Join(project.Root, "repos", "api", "CLAUDE.md")); err != nil {
+		t.Errorf("api was not materialized: %v", err)
+	}
+}
+
+func TestAgentMissingAskNoCLI(t *testing.T) {
+	env, project := missingProject(t)
+
+	oldTerminal := stdinIsTerminal
+	oldReader := stdinReader
+	stdinIsTerminal = func() bool { return true }
+	stdinReader = strings.NewReader("n\n")
+	t.Cleanup(func() {
+		stdinIsTerminal = oldTerminal
+		stdinReader = oldReader
+	})
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithPolicy([]string{"agent", ":add", "claude"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+	wantErr := line(i18n.T("en", "cli.repo.missing.list", map[string]string{"repos": "api"})) +
+		line(i18n.T("en", "cli.repo.missing.ask", nil)) +
+		line(i18n.T("en", "error.repo.missing_clones", map[string]string{"repos": "api"}))
+	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
+		t.Errorf("ask no = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
+	}
+	if _, err := os.Stat(filepath.Join(project.Root, "repos", "api")); !os.IsNotExist(err) {
+		t.Error("the repo was cloned after a no")
+	}
+}
+
+func TestAgentMissingNoTerminalCLI(t *testing.T) {
+	env, project := missingProject(t)
+
+	oldTerminal := stdinIsTerminal
+	oldReader := stdinReader
+	stdinIsTerminal = func() bool { return false }
+	stdinReader = strings.NewReader("y\n")
+	t.Cleanup(func() {
+		stdinIsTerminal = oldTerminal
+		stdinReader = oldReader
+	})
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithPolicy([]string{"agent", ":add", "claude"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+	wantErr := line(i18n.T("en", "error.repo.missing_clones", map[string]string{"repos": "api"}))
+	if stdout.String() != "" || stderr.String() != wantErr || code != 1 {
+		t.Errorf("no terminal = %q/%q/%d, want /%q/1", stdout.String(), stderr.String(), code, wantErr)
+	}
+}
+
+func TestAgentMissingFetchCLI(t *testing.T) {
+	env, project := missingProject(t)
+
+	oldTerminal := stdinIsTerminal
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = oldTerminal })
+	t.Chdir(project.Root)
+
+	var stdout, stderr bytes.Buffer
+	code := runWithPolicy([]string{"agent", ":add", "--missing", "fetch", "claude"}, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+	if stderr.String() != "" || code != 0 {
+		t.Fatalf("fetch = %q/%d, want empty/0", stderr.String(), code)
+	}
+	if _, err := os.Stat(filepath.Join(project.Root, "repos", "api", "CLAUDE.md")); err != nil {
+		t.Errorf("api was not materialized: %v", err)
+	}
+}
+
+// missingProject creates a project whose only manifest repo has no clone.
+func missingProject(t *testing.T) (env func(string) string, project ops.ProjectNewResult) {
+	t.Helper()
+
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"),
+		[]byte("[user]\n\tname = Trama Test\n\temail = trama@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	base := t.TempDir()
+	cfg := t.TempDir()
+	env = envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	runner, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+	project, err = ops.NewProject(runner, ops.ProjectNewOptions{
+		Name:       "demo",
+		Dir:        base,
+		LoomRemote: "https://github.com/x/loom",
+	})
+	if err != nil {
+		t.Fatalf("NewProject: %v", err)
+	}
+	bare := newBareRepo(t, runner, "api")
+
+	manifestPath := filepath.Join(project.Loom, "loom.json")
+	var manifest format.Manifest
+	if err := store.ReadJSON(manifestPath, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Repos = append(manifest.Repos, format.Repo{
+		Name: "api", URL: fileURLOf(bare), Branch: "main", Knowledge: "main",
+	})
+	if err := store.WriteJSON(manifestPath, manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(project.Loom, "skills", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project.Loom, "skills", "alpha", "SKILL.md"), []byte("# alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return env, project
 }
 
 func TestConfigLang(t *testing.T) {

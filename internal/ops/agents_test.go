@@ -201,7 +201,7 @@ func TestAddAgentMissingClone(t *testing.T) {
 	_, err := ops.AddAgent(r, ops.AgentAddOptions{
 		Root: root, Name: "claude", Repos: "api", ReposSet: true, URLPolicy: allowFile,
 	})
-	requireFailure(t, err, failure.CodeRepoNotFound, "error.repo.not_found")
+	requireFailure(t, err, failure.CodeRepoMissingClones, "error.repo.missing_clones")
 }
 
 func TestAddAgentSkillMissing(t *testing.T) {

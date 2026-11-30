@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -91,7 +92,7 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 	if inv.Subject == "project" {
 		switch inv.Actions[0].Name {
 		case "link":
-			return runProjectLink(lang, stdout, stderr, policy)
+			return runProjectLink(inv.Actions[0], lang, stdout, stderr, policy)
 		case "unlink":
 			return runProjectUnlink(lang, stdout, stderr)
 		case "status":
@@ -165,12 +166,18 @@ func runProjectNew(action grammar.Action, lang string, stdout, stderr io.Writer,
 }
 
 // runProjectLink re-materializes every active agent.
-func runProjectLink(lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
+func runProjectLink(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
 	if err != nil {
 		return fail(stderr, lang, err)
 	}
-	result, err := ops.LinkProject(runner, ops.ProjectLinkOptions{Root: root, URLPolicy: policy})
+	result, err := ops.LinkProject(runner, ops.ProjectLinkOptions{
+		Root:        root,
+		Missing:     action.Mod("missing"),
+		Interactive: stdinIsTerminal(),
+		Confirm:     confirmMissing(lang, stderr),
+		URLPolicy:   policy,
+	})
 	if err != nil {
 		return fail(stderr, lang, err)
 	}
@@ -518,6 +525,33 @@ func reportFetched(lang string, repos []ops.FetchResult, stdout, stderr io.Write
 	return 0
 }
 
+// confirmMissing asks once, on stderr, whether to clone the missing repos.
+func confirmMissing(lang string, stderr io.Writer) func([]string) (bool, error) {
+	return func(missing []string) (bool, error) {
+		fmt.Fprintln(stderr, i18n.T(lang, "cli.repo.missing.list", map[string]string{
+			"repos": strings.Join(missing, ", "),
+		}))
+		fmt.Fprintln(stderr, i18n.T(lang, "cli.repo.missing.ask", nil))
+		return readYes(stdinReader)
+	}
+}
+
+// readYes reads one line and accepts y, yes, s or si; anything else is no.
+func readYes(r io.Reader) (bool, error) {
+	if r == nil {
+		return false, nil
+	}
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil && len(line) == 0 {
+		return false, nil
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes", "s", "si":
+		return true, nil
+	}
+	return false, nil
+}
+
 // runAgentAdd activates a declared agent and materializes it.
 func runAgentAdd(action grammar.Action, lang string, stdout, stderr io.Writer, policy urlnorm.Policy) int {
 	name := ""
@@ -536,7 +570,9 @@ func runAgentAdd(action grammar.Action, lang string, stdout, stderr io.Writer, p
 		Mode:        action.Mod("mode"),
 		Repos:       action.Mod("repos"),
 		ReposSet:    reposSet,
+		Missing:     action.Mod("missing"),
 		Interactive: stdinIsTerminal(),
+		Confirm:     confirmMissing(lang, stderr),
 		URLPolicy:   policy,
 	})
 	if err != nil {
@@ -688,6 +724,10 @@ func openProject() (gitx.Runner, string, error) {
 // stdinIsTerminal reports whether git may prompt on the terminal for
 // credentials. It is a variable so tests can force the non-interactive path.
 var stdinIsTerminal = terminalStdin
+
+// stdinReader is the input used for interactive confirmations. Tests replace
+// it; production reads the process stdin.
+var stdinReader io.Reader = os.Stdin
 
 // doctorProbe runs an agent version command. Tests replace it; nil uses the
 // production probe.

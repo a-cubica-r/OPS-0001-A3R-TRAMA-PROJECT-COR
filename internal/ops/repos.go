@@ -26,12 +26,13 @@ type Warning struct {
 	Reason string
 }
 
-// RepoOptions are the inputs of repo :list and repo :remove.
+// RepoOptions are the inputs of repo :list, repo :remove and repo :fetch.
 type RepoOptions struct {
 	Root        string
 	Name        string
 	Interactive bool
 	URLPolicy   urlnorm.Policy
+	Only        []string // repo :fetch filter; empty means every manifest repo
 }
 
 // AddRepoOptions are the inputs of repo :add.
@@ -290,8 +291,25 @@ func FetchRepos(r gitx.Runner, opts RepoOptions) ([]FetchResult, error) {
 		return nil, err
 	}
 
-	results := make([]FetchResult, 0, len(manifest.Repos))
-	for _, repo := range manifest.Repos {
+	repos := manifest.Repos
+	if len(opts.Only) > 0 {
+		byName := make(map[string]format.Repo, len(manifest.Repos))
+		for _, repo := range manifest.Repos {
+			byName[repo.Name] = repo
+		}
+		selected := make([]format.Repo, 0, len(opts.Only))
+		for _, name := range opts.Only {
+			repo, ok := byName[name]
+			if !ok {
+				return nil, repoNotFound(name)
+			}
+			selected = append(selected, repo)
+		}
+		repos = selected
+	}
+
+	results := make([]FetchResult, 0, len(repos))
+	for _, repo := range repos {
 		dest := filepath.Join(root, "repos", repo.Name)
 		info, err := os.Stat(dest)
 		switch {

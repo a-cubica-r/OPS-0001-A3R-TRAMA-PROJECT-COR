@@ -42,6 +42,8 @@ const (
 	CodeRepoBusy           = "E_REPO_BUSY"
 	CodeRepoExists         = "E_REPO_EXISTS"
 	CodeRepoNotFound       = "E_REPO_NOT_FOUND"
+	CodeRepoMissingClones  = "E_REPO_MISSING_CLONES"
+	CodeRepoFetchFailed    = "E_REPO_FETCH_FAILED"
 	CodeRepoInvalidName    = "E_REPO_INVALID_NAME"
 	CodeLoomNoRemote       = "E_LOOM_NO_REMOTE"
 	CodeGitIdentity        = "E_GIT_IDENTITY"

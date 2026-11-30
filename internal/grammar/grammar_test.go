@@ -170,6 +170,18 @@ func TestParse(t *testing.T) {
 			actions: []wantAction{{name: "add", mods: map[string]string{"repos": "main,dev"}, arg: strPtr("claude")}},
 		},
 		{
+			name:    "agent add with missing",
+			args:    []string{"agent", ":add", "--missing", "fetch", "claude"},
+			subject: "agent",
+			actions: []wantAction{{name: "add", mods: map[string]string{"missing": "fetch"}, arg: strPtr("claude")}},
+		},
+		{
+			name:    "project link with missing",
+			args:    []string{"project", ":link", "--missing", "abort"},
+			subject: "project",
+			actions: []wantAction{{name: "link", mods: map[string]string{"missing": "abort"}}},
+		},
+		{
 			name:    "repo add with name",
 			args:    []string{"repo", ":add", "--name", "n", "u"},
 			subject: "repo",
@@ -333,6 +345,13 @@ func TestParse(t *testing.T) {
 		{
 			name:    "invalid enumerated mode",
 			args:    []string{"agent", ":add", "--mode", "bogus", "a"},
+			subject: "agent",
+			code:    failure.CodeCLIInvalidValue,
+			key:     "error.cli.invalid_value",
+		},
+		{
+			name:    "invalid enumerated missing",
+			args:    []string{"agent", ":add", "--missing", "bogus", "a"},
 			subject: "agent",
 			code:    failure.CodeCLIInvalidValue,
 			key:     "error.cli.invalid_value",

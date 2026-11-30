@@ -65,7 +65,7 @@ var Commands = map[string]map[string]ActionSpec{
 	"project": {
 		"new":     {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"loom-remote": free()}},
 		"join":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("loom", "loom", "repo"), "dir": def(".")}},
-		"link":    {Arg: ArgNone},
+		"link":    {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"missing": choice("ask", "ask", "fetch", "abort")}},
 		"unlink":  {Arg: ArgNone},
 		"status":  {Arg: ArgNone},
 		"doctor":  {Arg: ArgNone},
@@ -83,7 +83,7 @@ var Commands = map[string]map[string]ActionSpec{
 		"check":  {Arg: ArgNone},
 	},
 	"agent": {
-		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"mode": choice("repo", "repo", "project"), "repos": def("all")}},
+		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"mode": choice("repo", "repo", "project"), "repos": def("all"), "missing": choice("ask", "ask", "fetch", "abort")}},
 		"remove": {Arg: ArgRequired},
 		"list":   {Arg: ArgNone},
 	},
