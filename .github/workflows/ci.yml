@@ -157,7 +157,7 @@ jobs:
           $env:Path = "$fakeDir;$env:Path"
           $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
           $env:TRAMA_INSTALL_DIR = $installDir
-          $output = & ./install.ps1 2>&1 | Out-String
+          $output = & ./install.ps1 *>&1 | Out-String
           Write-Host $output
           if ($output -notmatch "another trama is earlier in PATH") { throw "missing PATH warning" }
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
@@ -180,7 +180,7 @@ jobs:
           $env:Path = "$fakeDir;$env:Path"
           $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
           $env:TRAMA_INSTALL_DIR = $installDir
-          $output = & ./install.ps1 2>&1 | Out-String
+          $output = & ./install.ps1 *>&1 | Out-String
           Write-Host $output
           if ($output -notmatch "another trama is earlier in PATH") { throw "missing PATH warning" }
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
