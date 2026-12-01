@@ -62,6 +62,18 @@ func TestBooleanModifier(t *testing.T) {
 	requireFailure(t, err, failure.CodeCLIInvalidValue, "error.cli.invalid_value")
 }
 
+func TestHelpAfterSubject(t *testing.T) {
+	inv, err := Parse([]string{"project", "--help"})
+	if err != nil || !inv.Global.Help || inv.Subject != "project" || len(inv.Actions) != 0 {
+		t.Errorf("project --help = %+v, %v", inv, err)
+	}
+
+	inv, err = Parse([]string{"project", ":new", "--help"})
+	if err != nil || !inv.Global.Help || len(inv.Actions) != 1 || inv.Actions[0].Name != "new" {
+		t.Errorf("project :new --help = %+v, %v", inv, err)
+	}
+}
+
 func argEqual(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -453,20 +465,6 @@ func TestParse(t *testing.T) {
 			args: []string{"--bogus"},
 			code: failure.CodeCLIUnknownFlag,
 			key:  "error.cli.unknown_flag",
-		},
-		{
-			name:    "global flag after subject",
-			args:    []string{"project", "--help"},
-			subject: "project",
-			code:    failure.CodeCLIMissingAction,
-			key:     "error.cli.missing_action",
-		},
-		{
-			name:    "global flag after action is a modifier",
-			args:    []string{"project", ":new", "--help"},
-			subject: "project",
-			code:    failure.CodeCLIUnknownFlag,
-			key:     "error.cli.unknown_flag",
 		},
 	}
 

@@ -100,6 +100,7 @@ func TestDictionaryParity(t *testing.T) {
 func TestRequiredKeysExist(t *testing.T) {
 	required := []string{
 		"cli.version",
+		"cli.version.full",
 		"cli.help",
 		"error.cli.unknown_action",
 		"error.cli.unknown_subject",
@@ -114,6 +115,7 @@ func TestRequiredKeysExist(t *testing.T) {
 		"error.cli.invalid_value",
 		"error.cli.flag_conflict",
 		"error.cli.import_flag_conflict",
+		"error.cli.json_help_conflict",
 		"error.cli.not_implemented",
 		"error.url.invalid",
 		"error.url.scheme",

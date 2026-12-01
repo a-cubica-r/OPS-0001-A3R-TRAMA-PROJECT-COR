@@ -79,8 +79,9 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
+          version="0.0.0-dev+$(git rev-parse --short HEAD)"
           go build \
-            -ldflags "-X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=0.0.0-m0" \
+            -ldflags "-X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=${version}" \
             -o "trama-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" \
             ./cmd/trama
 
@@ -90,3 +91,64 @@ jobs:
           name: trama-${{ matrix.goos }}-${{ matrix.goarch }}
           path: trama-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}
           if-no-files-found: error
+
+  installers:
+    name: Installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build local binary
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -eu
+          if [ "${{ matrix.os }}" = "windows-latest" ]; then
+            GOOS=windows GOARCH=amd64
+            name="trama-windows-amd64.exe"
+          else
+            GOOS=linux GOARCH=amd64
+            name="trama-linux-amd64"
+          fi
+          export GOOS GOARCH
+          go build -ldflags "-X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=0.0.0-dev+$(git rev-parse --short HEAD)" -o "dist/${name}" ./cmd/trama
+          cd dist
+          sha256sum "${name}" > SHA256SUMS
+
+      - name: Test install.sh
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -eu
+          install_dir="$(mktemp -d)"
+          TRAMA_DOWNLOAD_BASE="$PWD/dist" TRAMA_INSTALL_DIR="${install_dir}" sh install.sh
+          "${install_dir}/trama" --version
+          TRAMA_INSTALL_DIR="${install_dir}" sh install.sh --uninstall
+          test ! -e "${install_dir}/trama"
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck install.sh; fi
+
+      - name: Test install.ps1
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP "trama-install"
+          $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
+          $env:TRAMA_INSTALL_DIR = $installDir
+          ./install.ps1
+          & (Join-Path $installDir "trama.exe") --version
+          ./install.ps1 -Uninstall
+          if (Test-Path (Join-Path $installDir "trama.exe")) { throw "uninstall left the binary" }
+

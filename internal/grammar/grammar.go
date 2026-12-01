@@ -17,6 +17,7 @@ type Globals struct {
 	Version   bool
 	Colorfull bool
 	Offcolor  bool
+	JSON      bool
 	Lang      string
 }
 
@@ -167,6 +168,9 @@ func Parse(args []string) (Invocation, error) {
 		case arg == "--offcolor":
 			inv.Global.Offcolor = true
 			i++
+		case arg == "--json":
+			inv.Global.JSON = true
+			i++
 		case arg == "--lang":
 			if i+1 >= len(args) || !separateValue(args[i+1]) || isSubject(args[i+1]) {
 				return inv, missingValue("--lang")
@@ -195,6 +199,11 @@ func Parse(args []string) (Invocation, error) {
 
 	inv.Subject = args[i]
 	i++
+
+	if i < len(args) && args[i] == "--help" {
+		inv.Global.Help = true
+		return inv, nil
+	}
 
 	actions, ok := Commands[inv.Subject]
 	if !ok {
@@ -229,6 +238,12 @@ func Parse(args []string) (Invocation, error) {
 
 			if strings.HasPrefix(token, ":") {
 				break
+			}
+
+			if token == "--help" {
+				inv.Global.Help = true
+				inv.Actions = append(inv.Actions, action)
+				return inv, nil
 			}
 
 			if token == "--" {

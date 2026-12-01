@@ -63,6 +63,16 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 	}
 
 	lang, origin := config.ResolveLang(flagLang, envLang, cfg.Lang)
+	if inv.Global.JSON {
+		if inv.Global.Help {
+			return writeJSONEnvelope(stdout, false, "", nil,
+				failure.New(failure.CodeCLIFlagConflict, "error.cli.json_help_conflict", nil), lang, nil)
+		}
+		if parseErr != nil {
+			return writeJSONEnvelope(stdout, false, "", nil, parseErr, lang, nil)
+		}
+		return runJSON(inv, lang, dir, dirErr, loadErr, configPath, cfg, origin, stdout, policy)
+	}
 	p := newPrinter(inv, env, stdout, stderr)
 	if loadErr != nil {
 		warnConfigIgnored(p, lang, configPath, loadErr)
@@ -70,7 +80,7 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 
 	switch {
 	case inv.Global.Help:
-		writeHelp(p, lang)
+		writeHelp(p, lang, inv)
 		return 0
 	case inv.Global.Version:
 		writeVersion(p, lang)
@@ -78,7 +88,7 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 	case parseErr != nil:
 		return fail(p, lang, parseErr)
 	case inv.Subject == "" || len(inv.Actions) == 0:
-		writeHelp(p, lang)
+		writeHelp(p, lang, inv)
 		return 0
 	}
 
@@ -1402,14 +1412,15 @@ func configReason(lang string, err error) string {
 	}
 }
 
-// writeHelp prints the help text in lang.
-func writeHelp(p *ui.Printer, lang string) {
-	p.Info(i18n.T(lang, "cli.help", nil))
-}
-
 // writeVersion prints the version in lang.
 func writeVersion(p *ui.Printer, lang string) {
-	p.Info(i18n.T(lang, "cli.version", map[string]string{"version": version.Version}))
+	p.Info(i18n.T(lang, "cli.version.full", map[string]string{
+		"version": version.Version,
+		"commit":  version.Commit,
+		"date":    version.Date,
+		"os":      runtime.GOOS,
+		"arch":    runtime.GOARCH,
+	}))
 }
 
 // fail prints a translated failure to stderr and returns its exit code.

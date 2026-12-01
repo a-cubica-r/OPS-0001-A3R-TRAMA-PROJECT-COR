@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
@@ -50,6 +52,20 @@ func tableText(rows [][]string) string {
 	return b.String()
 }
 
+// globalHelp is the full --help output: options plus subjects.
+func globalHelp(lang string) string {
+	out := line(i18n.T(lang, "cli.help", nil)) + line(i18n.T(lang, "help.subjects", nil))
+	subjects := make([]string, 0, len(grammar.Commands))
+	for subject := range grammar.Commands {
+		subjects = append(subjects, subject)
+	}
+	sort.Strings(subjects)
+	for _, subject := range subjects {
+		out += line("  " + subject + "  " + i18n.T(lang, "help.subject."+subject, nil))
+	}
+	return out
+}
+
 // envFrom returns an environment reader backed by values.
 func envFrom(values map[string]string) func(string) string {
 	return func(key string) string { return values[key] }
@@ -67,43 +83,43 @@ func TestRun(t *testing.T) {
 	}{
 		{
 			name:       "no arguments shows help in English",
-			wantStdout: line(i18n.T("en", "cli.help", nil)),
+			wantStdout: globalHelp("en"),
 		},
 		{
 			name:       "version",
 			args:       []string{"--version"},
-			wantStdout: line(i18n.T("en", "cli.version", map[string]string{"version": version.Version})),
+			wantStdout: line(i18n.T("en", "cli.version.full", map[string]string{"version": version.Version, "commit": version.Commit, "date": version.Date, "os": runtime.GOOS, "arch": runtime.GOARCH})),
 		},
 		{
 			name:       "help",
 			args:       []string{"--help"},
-			wantStdout: line(i18n.T("en", "cli.help", nil)),
+			wantStdout: globalHelp("en"),
 		},
 		{
 			name:       "lang flag with separate value",
 			args:       []string{"--lang", "es"},
-			wantStdout: line(i18n.T("es", "cli.help", nil)),
+			wantStdout: globalHelp("es"),
 		},
 		{
 			name:       "lang flag with equals sign",
 			args:       []string{"--lang=es"},
-			wantStdout: line(i18n.T("es", "cli.help", nil)),
+			wantStdout: globalHelp("es"),
 		},
 		{
 			name:       "lang from injected environment",
 			env:        map[string]string{"TRAMA_LANG": "es"},
-			wantStdout: line(i18n.T("es", "cli.help", nil)),
+			wantStdout: globalHelp("es"),
 		},
 		{
 			name:       "flag wins over environment",
 			args:       []string{"--lang", "en"},
 			env:        map[string]string{"TRAMA_LANG": "es"},
-			wantStdout: line(i18n.T("en", "cli.help", nil)),
+			wantStdout: globalHelp("en"),
 		},
 		{
 			name:       "lang before help",
 			args:       []string{"--lang", "es", "--help"},
-			wantStdout: line(i18n.T("es", "cli.help", nil)),
+			wantStdout: globalHelp("es"),
 		},
 		{
 			name:       "lang flag without value",
@@ -180,7 +196,7 @@ func TestRun(t *testing.T) {
 		{
 			name:       "invalid language falls back to English",
 			args:       []string{"--lang", "fr", "--help"},
-			wantStdout: line(i18n.T("en", "cli.help", nil)),
+			wantStdout: globalHelp("en"),
 		},
 		{
 			name:       "error uses the selected language",
@@ -1458,13 +1474,13 @@ func TestConfigLoadIgnored(t *testing.T) {
 			}
 
 			out, errOut, code := run("--help")
-			wantHelp := line(i18n.T("en", "cli.help", nil))
-			if out != wantHelp || errOut != warning || code != 0 {
-				t.Errorf("--help = %q/%q/%d, want %q/%q/0", out, errOut, code, wantHelp, warning)
+			wantHelp := globalHelp("en")
+			if !strings.HasPrefix(out, wantHelp) || !strings.Contains(out, i18n.T("en", "help.subjects", nil)) || errOut != warning || code != 0 {
+				t.Errorf("--help = %q/%q/%d, want help with subjects and %q/0", out, errOut, code, warning)
 			}
 
 			out, errOut, code = run("--version")
-			wantVersion := line(i18n.T("en", "cli.version", map[string]string{"version": version.Version}))
+			wantVersion := line(i18n.T("en", "cli.version.full", map[string]string{"version": version.Version, "commit": version.Commit, "date": version.Date, "os": runtime.GOOS, "arch": runtime.GOARCH}))
 			if out != wantVersion || errOut != warning || code != 0 {
 				t.Errorf("--version = %q/%q/%d, want %q/%q/0", out, errOut, code, wantVersion, warning)
 			}
@@ -1541,7 +1557,7 @@ func TestRunBinary(t *testing.T) {
 
 	t.Run("version", func(t *testing.T) {
 		stdout, stderr, code := run(t, "--version")
-		want := line(i18n.T("en", "cli.version", map[string]string{"version": testVersion}))
+		want := line(i18n.T("en", "cli.version.full", map[string]string{"version": testVersion, "commit": version.Commit, "date": version.Date, "os": runtime.GOOS, "arch": runtime.GOARCH}))
 
 		if stdout != want {
 			t.Errorf("stdout = %q, want %q", stdout, want)

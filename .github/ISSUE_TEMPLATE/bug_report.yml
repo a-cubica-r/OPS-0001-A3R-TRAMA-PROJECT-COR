@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a reproducible problem with Trama
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Remove any secret before pasting output.
+  - type: input
+    id: version
+    attributes:
+      label: Trama version
+      description: Output of `trama --version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 26H2 or Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands, including the shell.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include `trama project :doctor --json` when possible.
+    validations:
+      required: true

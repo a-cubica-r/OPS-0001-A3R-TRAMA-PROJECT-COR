@@ -1,0 +1,32 @@
+# Import and migration
+
+`knowledge :import` copies existing agent knowledge into the loom.
+
+- From a repository in the project (read-only):
+
+  ```powershell
+  trama knowledge :import --from repo --clean no --dry-run api
+  trama knowledge :import --from repo --clean no api
+  ```
+
+  Agent files go to `knowledge/main/context/imported/api/`; valid skills go to
+  the pool. `.env`, keys, links and files over 1 MiB are skipped with warnings.
+  `--clean yes` removes only tracked, unmodified copies that match the import,
+  with one scoped commit and the push lock. `ask` needs a terminal; otherwise it
+  keeps the files and warns.
+
+- From a folder:
+
+  ```bash
+  trama knowledge :import --from path /old/AGT/knowledge-core
+  trama knowledge :import --from path --as documents /old/DOC
+  trama knowledge :import --from path --as tools /old/TLS
+  ```
+
+  A folder with `AGENTS.md` plus `context/`, `commands/`, `agents/`, `skills/`
+  or `adapters/` is treated as a v0.0.0 knowledge and mapped to
+  `knowledge/main/`. Anything that cannot map is copied under
+  `context/imported/<folder>/`.
+
+`--dry-run` prints the plan and writes nothing. `--clean` only applies to a repo
+source. The full guide is in `MIGRATING-FROM-V0.md`.

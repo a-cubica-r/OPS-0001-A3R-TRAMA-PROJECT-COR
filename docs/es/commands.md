@@ -1,0 +1,62 @@
+# Comandos
+
+Las banderas globales van antes del sujeto: `--help`, `--version`,
+`--lang <en|es>`, `--colorfull`, `--offcolor`, `--json`.
+`trama <sujeto> --help` y `trama <sujeto> :<acción> --help` muestran ayuda
+detallada.
+
+Los ejemplos indican el shell: **PowerShell** o **bash**.
+
+## project
+
+- `project :new <nombre>` — crea un proyecto y su loom. `--loom-remote <url>`.
+  ```bash
+  trama project :new --loom-remote https://github.com/x/loom demo
+  ```
+- `project :join <url>` — se une a un loom existente. `--from loom|repo` (loom),
+  `--dir <carpeta>` (`.`).
+  ```powershell
+  trama project :join https://github.com/x/loom --dir .
+  ```
+- `project :link` — re-materializa todos los agentes activos. `--missing ask|fetch|abort`.
+- `project :unlink` — quita todas las materializaciones y deja los agentes activos.
+- `project :status` — estado offline del loom, los repos y los agentes.
+- `project :doctor` — diagnóstico, versiones de agentes y hallazgos.
+- `project :migrate` — aplica migraciones de formato pendientes. `--dry-run`.
+
+## loom
+
+- `loom :pull` — trae el loom y re-materializa los agentes.
+- `loom :push` — comitea y publica el loom. `--message <texto>`.
+
+## repo
+
+- `repo :add <url>` — clona un repositorio y escribe su pointer. `--name <nombre>`.
+- `repo :fetch` — clona los repositorios del manifest que faltan.
+- `repo :remove <nombre>` — quita el pointer y la entrada del manifest; el clon se conserva.
+- `repo :list` — lista repositorios y si tienen clon.
+- `repo :check` — comprueba el pointer remoto de cada repositorio.
+
+## agent
+
+- `agent :add <agente>` — activa y materializa un agente.
+  `--mode repo|project`, `--repos <a,b>|all`, `--missing ask|fetch|abort`.
+- `agent :remove <agente>` — desactiva y quita sus materializaciones.
+- `agent :list` — agentes declarados y activos.
+
+## skill
+
+- `skill :add <origen>` — agrega una skill al pool.
+  `--from git|path`, `--path <subcarpeta>`, `--ref <rama|tag|sha>`.
+- `skill :list` — pool, origen, selección y agentes.
+- `skill :remove <id>` — quita una skill y sus materializaciones.
+
+## knowledge
+
+- `knowledge :import <origen>` — importa conocimiento existente.
+  `--from repo|path`, `--as knowledge|documents|tools`, `--clean ask|yes|no`,
+  `--dry-run`.
+
+## config
+
+- `config :lang [<código>]` — muestra o fija el idioma de la interfaz.
