@@ -136,12 +136,6 @@ func TestRun(t *testing.T) {
 			wantCode:   2,
 		},
 		{
-			name:       "known action is not implemented yet",
-			args:       []string{"knowledge", ":import", "x"},
-			wantStderr: errLine(i18n.T("en", "error.cli.not_implemented", map[string]string{"subject": "knowledge", "action": ":import"})),
-			wantCode:   1,
-		},
-		{
 			name:       "known action without argument",
 			args:       []string{"project", ":new"},
 			wantStderr: errLine(i18n.T("en", "error.cli.missing_arg", map[string]string{"subject": "project", "action": ":new"})),

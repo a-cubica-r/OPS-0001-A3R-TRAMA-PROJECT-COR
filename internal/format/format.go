@@ -43,6 +43,7 @@ type Skill struct {
 	Path   string `json:"path,omitempty"`
 	Ref    string `json:"ref,omitempty"`
 	Commit string `json:"commit,omitempty"`
+	Repo   string `json:"repo,omitempty"`
 }
 
 // Knowledge is knowledge.json (§4.2).
@@ -157,6 +158,13 @@ func (m *Manifest) ValidateWith(policy urlnorm.Policy) error {
 				return formatInvalid(file)
 			}
 			if !filepath.IsAbs(skill.Path) && !isSafeRelative(skill.Path) {
+				return formatInvalid(file)
+			}
+		case "import":
+			if skill.Repo != "" && !isSafeSegment(skill.Repo) {
+				return formatInvalid(file)
+			}
+			if !isSafeRelative(skill.Path) {
 				return formatInvalid(file)
 			}
 		default:

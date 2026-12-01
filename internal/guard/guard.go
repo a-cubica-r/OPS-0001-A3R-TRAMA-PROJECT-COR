@@ -31,6 +31,7 @@ const (
 	SubjectAdd     = "chore(trama): add loom pointer"
 	SubjectRemove  = "chore(trama): remove loom pointer"
 	SubjectMigrate = "chore(trama): migrate loom pointer"
+	SubjectImport  = "chore(trama): remove agent files imported into the loom"
 
 	ReasonNoUpstream     = "no-upstream"
 	ReasonForeignCommits = "foreign-commits"
@@ -304,6 +305,75 @@ func (g *Guard) WriteMigratedPointer(data []byte, loom string) (bool, error) {
 type pointerHeader struct {
 	Format int    `json:"format"`
 	Loom   string `json:"loom"`
+}
+
+// RemoveImported deletes exactly the confirmed, tracked paths with one scoped
+// commit and pushes under the lock. Any other path is rejected.
+func (g *Guard) RemoveImported(paths []string) (removed, pushed bool, reason string, err error) {
+	if len(paths) == 0 {
+		return false, false, "", nil
+	}
+	for _, p := range paths {
+		if !safeRepoRel(p) {
+			return false, false, "", failure.New(failure.CodeGuardPath, "error.guard.path",
+				map[string]string{"path": p})
+		}
+	}
+	if err := g.ensureNoReparse(); err != nil {
+		return false, false, "", err
+	}
+	if err := g.ensureClean(); err != nil {
+		return false, false, "", err
+	}
+	if err := g.ensureIdentity(); err != nil {
+		return false, false, "", err
+	}
+
+	args := append([]string{"--literal-pathspecs", "rm", "--quiet", "--"}, paths...)
+	if _, err := g.runner.Run(context.Background(), g.dir, gitx.Opts{}, args...); err != nil {
+		return false, false, "", err
+	}
+	commitArgs := append([]string{"--literal-pathspecs", "commit", "--only", "-m", SubjectImport, "-m", "Trama-Generated: true", "--"}, paths...)
+	if _, err := g.runner.Run(context.Background(), g.dir, gitx.Opts{}, commitArgs...); err != nil {
+		summary := failureStderr(err)
+		if restoreErr := g.restoreImported(paths); restoreErr != nil {
+			command := "git --literal-pathspecs restore --source=HEAD --staged --worktree -- " + strings.Join(paths, " ")
+			return false, false, "", failure.New(failure.CodeGitFailed, "error.git.restore_failed",
+				map[string]string{"paths": strings.Join(paths, ", "), "command": command})
+		}
+		if g.hasCommitHook() {
+			return false, false, "", hookError(summary)
+		}
+		return false, false, "", err
+	}
+	pushed, reason, err = g.PushIfLocked()
+	if err != nil {
+		return true, false, "", err
+	}
+	return true, pushed, reason, nil
+}
+
+// restoreImported reverts the deletions of a failed cleanup commit.
+func (g *Guard) restoreImported(paths []string) error {
+	args := append([]string{"--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--"}, paths...)
+	_, err := g.runner.Run(context.Background(), g.dir, gitx.Opts{}, args...)
+	return err
+}
+
+func safeRepoRel(p string) bool {
+	if p == "" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") || strings.Contains(p, ":") {
+		return false
+	}
+	clean := strings.ReplaceAll(p, "\\", "/")
+	if clean == pointerFile || strings.HasPrefix(clean, ".git/") || clean == ".git" {
+		return false
+	}
+	for _, segment := range strings.Split(clean, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func (g *Guard) pointerPath() string {

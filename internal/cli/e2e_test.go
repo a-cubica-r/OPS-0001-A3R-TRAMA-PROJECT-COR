@@ -606,6 +606,176 @@ func newSkillBare(t *testing.T, r gitx.Runner) string {
 	return bare
 }
 
+func TestEndToEndM6(t *testing.T) {
+	home := t.TempDir()
+	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = terminalStdin })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{
+		"APPDATA":         cfg,
+		"XDG_CONFIG_HOME": cfg,
+		"HOME":            cfg,
+	})
+	r, err := gitx.New(os.Environ)
+	if err != nil {
+		if failure.Is(err, failure.CodeGitMissing) {
+			t.Skip("git is not available")
+		}
+		t.Fatalf("gitx.New: %v", err)
+	}
+
+	apiBare := newRepoWithFilesCLI(t, r, map[string]string{
+		"AGENTS.md":                 "# repo agents\n",
+		"CLAUDE.md":                 "# repo claude\n",
+		".claude/commands/x.md":     "---\nname: x\ndescription: X\n---\nRun x\n",
+		".claude/skills/s/SKILL.md": "---\nname: s\ndescription: S\n---\n# S\n",
+		".claude/.env":              "SECRET=1\n",
+	})
+	botBare := newBareRepo(t, r, "bot")
+	loomBare := filepath.Join(t.TempDir(), "loom.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", loomBare)
+	apiURL, botURL, loomURL := fileURLOf(apiBare), fileURLOf(botBare), fileURLOf(loomBare)
+
+	run := func(args ...string) (string, string, int) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := runWithPolicy(args, env, &stdout, &stderr, urlnorm.Policy{AllowFile: true})
+		return stdout.String(), stderr.String(), code
+	}
+
+	work := t.TempDir()
+	t.Chdir(work)
+	root := filepath.Join(work, "demo")
+	if stdout, stderr, code := run("project", ":new", "--loom-remote", loomURL, "demo"); code != 0 || stderr != "" {
+		t.Fatalf("project :new = %q/%q/%d", stdout, stderr, code)
+	}
+	t.Chdir(root)
+	for _, url := range []string{apiURL, botURL} {
+		if stdout, stderr, code := run("repo", ":add", url); code != 0 || stderr != "" {
+			t.Fatalf("repo :add %s = %q/%q/%d", url, stdout, stderr, code)
+		}
+	}
+
+	// A v0.0.0 knowledge folder with a command, an agent and a skill.
+	v0 := filepath.Join(t.TempDir(), "knowledge-core")
+	for rel, content := range map[string]string{
+		"AGENTS.md":               "# v0 shared\n",
+		"context/one.md":          "one\n",
+		"commands/house.md":       "---\nname: house\ndescription: House rules\n---\nHouse\n",
+		"agents/audit.md":         "---\nname: audit\ndescription: Audit\n---\n",
+		"templates/t.md":          "template\n",
+		"skills/v0/SKILL.md":      "---\nname: v0\ndescription: V0 skill\n---\n",
+		"adapters/claude/role.md": "# role\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(v0, filepath.FromSlash(rel))), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeRepoFile(t, v0, rel, content)
+	}
+
+	if stdout, stderr, code := run("knowledge", ":import", "--from", "repo", "--clean", "yes", "api"); code != 0 {
+		t.Fatalf("repo import = %q/%q/%d", stdout, stderr, code)
+	} else if !strings.Contains(stderr, i18n.T("en", "warn.import.secret_skipped", map[string]string{"path": ".claude/.env"})) {
+		t.Errorf("repo import warnings = %q, want the secret notice", stderr)
+	}
+	imported := filepath.Join(root, "loom", "knowledge", "main", "context", "imported", "api")
+	for _, rel := range []string{"AGENTS.md", "CLAUDE.md", ".claude/commands/x.md"} {
+		if _, err := os.Stat(filepath.Join(imported, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("missing imported %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "loom", "skills", "s", "SKILL.md")); err != nil {
+		t.Errorf("imported skill missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "repos", "api", ".claude", ".env")); err != nil {
+		t.Errorf("the secret was removed from the repo: %v", err)
+	}
+
+	if stdout, stderr, code := run("knowledge", ":import", "--from", "path", v0); code != 0 || stderr != "" {
+		t.Fatalf("path import = %q/%q/%d", stdout, stderr, code)
+	}
+	for _, rel := range []string{"knowledge/main/commands/house.md", "knowledge/main/agents/audit.md", "skills/v0/SKILL.md"} {
+		if _, err := os.Stat(filepath.Join(root, "loom", filepath.FromSlash(rel))); err != nil {
+			t.Errorf("missing %s: %v", rel, err)
+		}
+	}
+
+	doc := filepath.Join(t.TempDir(), "DOC")
+	if err := os.MkdirAll(filepath.Join(doc, "spec"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeRepoFile(t, doc, "spec/one.md", "one\n")
+	if stdout, stderr, code := run("knowledge", ":import", "--from", "path", "--as", "documents", doc); code != 0 || stderr != "" {
+		t.Fatalf("documents import = %q/%q/%d", stdout, stderr, code)
+	}
+	if _, err := os.Stat(filepath.Join(root, "loom", "documents", "DOC", "spec", "one.md")); err != nil {
+		t.Errorf("document missing: %v", err)
+	}
+
+	if stdout, stderr, code := run("knowledge", ":import", "--from", "path", "--dry-run", v0); code != 0 ||
+		!strings.Contains(stdout, i18n.T("en", "cli.import.dry_run", nil)) {
+		t.Fatalf("dry run = %q/%q/%d", stdout, stderr, code)
+	}
+
+	for _, agent := range []string{"claude", "opencode"} {
+		if stdout, stderr, code := run("agent", ":add", "--mode", "project", agent); code != 0 || stderr != "" {
+			t.Fatalf("agent :add %s = %q/%q/%d", agent, stdout, stderr, code)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "commands", "house.md")); err != nil {
+		t.Errorf("the imported command was not materialized: %v", err)
+	}
+	if stdout, stderr, code := run("loom", ":push"); code != 0 || stderr != "" {
+		t.Fatalf("loom :push = %q/%q/%d", stdout, stderr, code)
+	}
+
+	joinDir := t.TempDir()
+	t.Chdir(work)
+	if stdout, stderr, code := run("project", ":join", "--dir", joinDir, loomURL); code != 0 || stderr != "" {
+		t.Fatalf("B project :join = %q/%q/%d", stdout, stderr, code)
+	}
+	rootB := filepath.Join(joinDir, "demo")
+	t.Chdir(rootB)
+	if stdout, stderr, code := run("agent", ":add", "--mode", "project", "claude"); code != 0 || stderr != "" {
+		t.Fatalf("B agent :add = %q/%q/%d", stdout, stderr, code)
+	}
+	if _, err := os.Stat(filepath.Join(rootB, ".claude", "commands", "house.md")); err != nil {
+		t.Errorf("B did not materialize the imported command: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(rootB, ".claude", "skills", "v0", "SKILL.md")); err != nil {
+		t.Errorf("B did not materialize the imported skill: %v", err)
+	}
+}
+
+func newRepoWithFilesCLI(t *testing.T, r gitx.Runner, files map[string]string) string {
+	t.Helper()
+	base := t.TempDir()
+	seed := filepath.Join(base, "seed")
+	runGit(t, r, "", "init", "-b", "main", seed)
+	writeRepoFile(t, seed, "README.md", "base\n")
+	for name, content := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(seed, filepath.FromSlash(name))), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeRepoFile(t, seed, name, content)
+	}
+	runGit(t, r, seed, "add", "-A")
+	runGit(t, r, seed, "commit", "-m", "base")
+	bare := filepath.Join(base, "api.git")
+	runGit(t, r, "", "init", "--bare", "-b", "main", bare)
+	runGit(t, r, seed, "remote", "add", "origin", "--", bare)
+	runGit(t, r, seed, "push", "-u", "origin", "main")
+	return bare
+}
+
 func runGit(t *testing.T, r gitx.Runner, dir string, args ...string) string {
 	t.Helper()
 

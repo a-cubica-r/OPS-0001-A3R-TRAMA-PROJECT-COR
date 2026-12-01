@@ -137,6 +137,12 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runAgentList(lang, p)
 		}
 	}
+	if inv.Subject == "knowledge" {
+		switch inv.Actions[0].Name {
+		case "import":
+			return runKnowledgeImport(inv.Actions[0], lang, p, policy)
+		}
+	}
 	if inv.Subject == "skill" {
 		switch inv.Actions[0].Name {
 		case "add":
@@ -637,6 +643,109 @@ func runProjectMigrate(action grammar.Action, lang string, p *ui.Printer, policy
 	writeMaterializeWarnings(p, lang, result.Warnings)
 	p.Info(i18n.T(lang, "cli.project.migrate.push", nil))
 	return 0
+}
+
+// runKnowledgeImport imports existing agent knowledge into the loom.
+func runKnowledgeImport(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	source := ""
+	if action.Arg != nil {
+		source = *action.Arg
+	}
+	from, as, clean := action.Mod("from"), action.Mod("as"), action.Mod("clean")
+	_, asSet := action.Modifiers["as"]
+	_, cleanSet := action.Modifiers["clean"]
+	if from == "repo" && asSet && as != "knowledge" {
+		return fail(p, lang, failure.New(failure.CodeCLIFlagConflict, "error.cli.import_flag_conflict", nil))
+	}
+	if from == "path" && cleanSet {
+		return fail(p, lang, failure.New(failure.CodeCLIFlagConflict, "error.cli.import_flag_conflict", nil))
+	}
+
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	interactive := stdinIsTerminal()
+	opts := ops.ImportOptions{
+		Root:        root,
+		Source:      source,
+		From:        from,
+		As:          as,
+		Clean:       clean,
+		DryRun:      action.Mod("dry-run") == "true",
+		Interactive: interactive,
+		URLPolicy:   policy,
+	}
+	if interactive {
+		opts.Confirm = confirmImportCleanup(lang, p)
+	}
+	result, err := ops.ApplyImport(runner, opts)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+
+	if opts.DryRun {
+		p.Info(i18n.T(lang, "cli.import.dry_run", nil))
+		rows := [][]string{{
+			i18n.T(lang, "cli.import.action", nil),
+			i18n.T(lang, "cli.import.source", nil),
+			i18n.T(lang, "cli.import.target", nil),
+		}}
+		for _, entry := range result.Plan.Entries {
+			rows = append(rows, []string{
+				i18n.T(lang, "cli.import.action."+entry.Action, nil),
+				entry.Source,
+				entry.Target,
+			})
+		}
+		p.Table(rows)
+		writeMaterializeWarnings(p, lang, result.Warnings)
+		return 0
+	}
+
+	p.OK(i18n.T(lang, "cli.import.done", map[string]string{
+		"copied":    strconv.Itoa(result.Copied),
+		"identical": strconv.Itoa(result.Identical),
+		"conflicts": strconv.Itoa(result.Conflicts),
+		"skills":    strconv.Itoa(result.SkillsAdded),
+		"source":    result.Plan.SourceName,
+	}))
+	if result.CleanupCommit {
+		p.Info(i18n.T(lang, "cli.import.cleanup", map[string]string{
+			"count": strconv.Itoa(len(result.Cleanup)),
+			"repo":  result.Plan.SourceName,
+		}))
+	} else if from == "repo" {
+		p.Info(i18n.T(lang, "cli.import.cleanup.none", map[string]string{
+			"repo": result.Plan.SourceName,
+		}))
+	}
+	writeWarnings(p, lang, pushWarnings(result.PushWarning))
+	writeMaterializeWarnings(p, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.import.push", nil))
+	return 0
+}
+
+// confirmImportCleanup asks once, on stderr, before removing tracked files.
+func confirmImportCleanup(lang string, p *ui.Printer) func([]string) (bool, error) {
+	return func(paths []string) (bool, error) {
+		p.Prompt(i18n.T(lang, "cli.import.cleanup.list", nil))
+		for _, path := range paths {
+			p.Prompt(path)
+		}
+		p.Prompt(i18n.T(lang, "cli.import.cleanup.ask", nil))
+		return readYes(stdinReader)
+	}
+}
+
+func pushWarnings(reason string) []ops.Warning {
+	if reason == "" {
+		return nil
+	}
+	return []ops.Warning{{Code: guard.WarningPushSkipped, Reason: reason}}
 }
 
 // runSkillAdd copies a skill into the pool and re-materializes.
@@ -1142,6 +1251,22 @@ func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize
 			p.Warn(i18n.T(lang, "warn.skill.local_source", warning.Params))
 		case materialize.WSkillLinkSkipped:
 			p.Warn(i18n.T(lang, "warn.skill.link_skipped", warning.Params))
+		case ops.WImportConflict:
+			p.Warn(i18n.T(lang, "warn.import.conflict", warning.Params))
+		case ops.WImportLinkSkipped:
+			p.Warn(i18n.T(lang, "warn.import.link_skipped", warning.Params))
+		case ops.WImportTooLarge:
+			p.Warn(i18n.T(lang, "warn.import.too_large", warning.Params))
+		case ops.WImportSecretSkipped:
+			p.Warn(i18n.T(lang, "warn.import.secret_skipped", warning.Params))
+		case ops.WImportSkillInvalid:
+			p.Warn(i18n.T(lang, "warn.import.skill_invalid", warning.Params))
+		case ops.WImportLegacyAdapter:
+			p.Warn(i18n.T(lang, "warn.import.legacy_adapter", warning.Params))
+		case ops.WImportCleanupSkipped:
+			p.Warn(i18n.T(lang, "warn.import.cleanup_skipped", nil))
+		case ops.WImportNothing:
+			p.Warn(i18n.T(lang, "warn.import.nothing", nil))
 		}
 	}
 }

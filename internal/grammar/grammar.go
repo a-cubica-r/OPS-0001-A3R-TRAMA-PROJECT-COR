@@ -96,7 +96,12 @@ var Commands = map[string]map[string]ActionSpec{
 		"remove": {Arg: ArgRequired},
 	},
 	"knowledge": {
-		"import": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("repo", "repo", "path")}},
+		"import": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{
+			"from":    choice("repo", "repo", "path"),
+			"as":      choice("knowledge", "knowledge", "documents", "tools"),
+			"clean":   choice("ask", "ask", "yes", "no"),
+			"dry-run": boolean(),
+		}},
 	},
 	"config": {
 		"lang": {Arg: ArgOptional},
