@@ -140,15 +140,37 @@ jobs:
           test ! -e "${install_dir}/trama"
           if command -v shellcheck >/dev/null 2>&1; then shellcheck install.sh; fi
 
-      - name: Test install.ps1
+      - name: Test install.ps1 (pwsh)
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $installDir = Join-Path $env:RUNNER_TEMP "trama-install"
+          $ErrorActionPreference = 'Stop'
+          $installDir = Join-Path $env:RUNNER_TEMP "trama-install-pwsh"
           $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
           $env:TRAMA_INSTALL_DIR = $installDir
           ./install.ps1
-          & (Join-Path $installDir "trama.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
+          $exe = Join-Path $installDir "trama.exe"
+          if (-not (Test-Path $exe)) { throw "install.ps1 did not install the binary" }
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "trama --version exited $LASTEXITCODE" }
           ./install.ps1 -Uninstall
-          if (Test-Path (Join-Path $installDir "trama.exe")) { throw "uninstall left the binary" }
+          if (Test-Path $exe) { throw "uninstall left the binary" }
+
+      - name: Test install.ps1 (Windows PowerShell 5.1)
+        if: matrix.os == 'windows-latest'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installDir = Join-Path $env:RUNNER_TEMP "trama-install-ps51"
+          $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
+          $env:TRAMA_INSTALL_DIR = $installDir
+          ./install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
+          $exe = Join-Path $installDir "trama.exe"
+          if (-not (Test-Path $exe)) { throw "install.ps1 did not install the binary" }
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "trama --version exited $LASTEXITCODE" }
+          ./install.ps1 -Uninstall
+          if (Test-Path $exe) { throw "uninstall left the binary" }
 

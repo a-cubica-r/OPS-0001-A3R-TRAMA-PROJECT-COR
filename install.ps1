@@ -125,6 +125,14 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
     }
 }
 
+function Get-Download([string]$Base, [string]$Name, [string]$OutFile) {
+    if ($Base -and (Test-Path -LiteralPath $Base -PathType Container)) {
+        Copy-Item -LiteralPath (Join-Path $Base $Name) -Destination $OutFile -Force
+    } else {
+        Invoke-WebRequest -UseBasicParsing -Uri "$Base/$Name" -OutFile $OutFile
+    }
+}
+
 try {
     if ($Uninstall) {
         if (Test-Path -LiteralPath $Target) {
@@ -179,8 +187,8 @@ try {
         $BinaryPath = Join-Path $Tmp $Name
         $SumsPath = Join-Path $Tmp 'SHA256SUMS'
         Write-Host "Downloading $Name"
-        Invoke-WebRequest -UseBasicParsing -Uri "$Base/$Name" -OutFile $BinaryPath
-        Invoke-WebRequest -UseBasicParsing -Uri "$Base/SHA256SUMS" -OutFile $SumsPath
+        Get-Download $Base $Name $BinaryPath
+        Get-Download $Base 'SHA256SUMS' $SumsPath
 
         $line = Get-Content -LiteralPath $SumsPath | Where-Object { $_ -match ("^[0-9a-fA-F]{64}\s+\*?" + [regex]::Escape($Name) + '$') } | Select-Object -First 1
         if (-not $line) { Fail "SHA256SUMS has no entry for $Name" }
@@ -221,4 +229,7 @@ try {
     }
 } catch {
     Write-Host "trama install: $($_.Exception.Message)" -ForegroundColor Red
+    if ($PSCommandPath) {
+        exit 1
+    }
 }
