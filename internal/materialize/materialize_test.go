@@ -446,6 +446,44 @@ func TestUndoRestoresRepo(t *testing.T) {
 	}
 }
 
+func TestCanonicalDefaultNameAndReadme(t *testing.T) {
+	r := runner(t)
+	root, loom, _, st := fixture(t, r)
+	writeFile(t, loom, "knowledge/main/commands/no-name.md", "---\ndescription: No name\n---\nBody\n")
+	writeFile(t, loom, "knowledge/main/commands/README.md", "# commands\n")
+	writeFile(t, loom, "knowledge/main/agents/README.md", "# agents\n")
+	writeFile(t, loom, "knowledge/main/agents/bad.md", "---\nname: ../bad\ndescription: Bad\n---\n")
+	writeFile(t, loom, "knowledge/main/adapters/claude/commands/README.md", "override readme\n")
+
+	m := materialize.New(root, loom, r)
+	d, _ := driver.Lookup("claude")
+	entries, warnings, err := m.Plan(d, "project", ".", knowledge())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || warnings[0].Code != materialize.WCanonicalInvalid ||
+		warnings[0].Params["path"] != "knowledge/main/agents/bad.md" {
+		t.Errorf("warnings = %+v, want only the unsafe name", warnings)
+	}
+	if _, err := m.Apply("claude", entries, &st); err != nil {
+		t.Fatal(err)
+	}
+	command, err := os.ReadFile(filepath.Join(root, ".claude", "commands", "no-name.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(command), "name: no-name") {
+		t.Errorf("default name not used: %q", command)
+	}
+	for _, rel := range []string{
+		".claude/commands/README.md", ".claude/agents/README.md", ".claude/agents/bad.md",
+	} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Errorf("%s was materialized", rel)
+		}
+	}
+}
+
 func TestCanonicalCommandsAndAgents(t *testing.T) {
 	r := runner(t)
 	root, loom, _, st := fixture(t, r)

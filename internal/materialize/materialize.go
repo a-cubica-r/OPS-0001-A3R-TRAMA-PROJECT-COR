@@ -183,6 +183,9 @@ func (m *Manager) canonicalEntries(d driver.Driver, mode, dest string) ([]Entry,
 			if file.IsDir() || !strings.EqualFold(path.Ext(file.Name()), ".md") {
 				continue
 			}
+			if strings.EqualFold(file.Name(), "README.md") {
+				continue
+			}
 			name := strings.TrimSuffix(file.Name(), path.Ext(file.Name()))
 			rel := path.Join("knowledge/main", string(piece.name), file.Name())
 			data, err := os.ReadFile(filepath.Join(base, file.Name()))
@@ -190,7 +193,15 @@ func (m *Manager) canonicalEntries(d driver.Driver, mode, dest string) ([]Entry,
 				return nil, warnings, err
 			}
 			doc, err := canonical.Parse(data)
-			if err != nil || !format.SafeName(name) {
+			if err != nil {
+				warnings = append(warnings, Warning{Code: WCanonicalInvalid,
+					Params: map[string]string{"path": rel}})
+				continue
+			}
+			if doc.Name == "" {
+				doc.Name = name
+			}
+			if !format.SafeName(doc.Name) {
 				warnings = append(warnings, Warning{Code: WCanonicalInvalid,
 					Params: map[string]string{"path": rel}})
 				continue

@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - unreleased
+
+Fixes from the first real migration of Trama itself.
+
+### Fixed
+
+- Canonical commands and subagents without an explicit `name` use the file name
+  (without `.md`) as the name, if it is a safe segment.
+- `README.md` inside `commands/` or `agents/` (and their adapter overrides) is
+  ignored without warnings.
+- Canonical agent maps accept one nested block such as `permission`, so OpenCode
+  subagents keep `mode` and `permission` inside `opencode:`.
+- Installers warn when another `trama` is earlier in `PATH`, with its path, and
+  never delete it.
+- `install.ps1` downloads from a local test folder with `Copy-Item` (PowerShell 7
+  rejects local paths in `Invoke-WebRequest`), and exits 1 only when run as a
+  file, not through `irm | iex`.
+
+### Changed
+
+- `getting-started.md` (en/es) explains creating an empty loom repository,
+  labels every shell, places modifiers before the argument, uses the default
+  `repo` agent mode and links the v0.0.0 migration.
+
 ## [1.0.0] - 2026-11-30
 
 First stable release. Grammar and the `format: 1` files are fixed as the

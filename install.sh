@@ -107,6 +107,11 @@ cp "$tmp/$name" "$install_dir/$binary"
 chmod 755 "$install_dir/$binary"
 say "Installed $install_dir/$binary"
 
+found="$(command -v trama 2>/dev/null || true)"
+if [ -n "$found" ] && [ "$found" != "$install_dir/$binary" ]; then
+  say "Warning: another trama is earlier in PATH: $found. Remove it or reorder PATH so $install_dir/$binary wins."
+fi
+
 if ! command -v git >/dev/null 2>&1; then
   say "Warning: git was not found; Trama needs git 2.30 or newer."
 else

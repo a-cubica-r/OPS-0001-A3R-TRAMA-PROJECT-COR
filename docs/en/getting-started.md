@@ -1,66 +1,114 @@
 # Getting started
 
-Install with the one-line command from the README, then create the project
-outside any git repository:
+Trama requires git 2.30 or newer on Windows 10/11 or Linux.
+
+## 1. Create the loom repository
+
+Create an **empty** repository on GitHub (no README, no license) and copy its
+URL. The loom holds the shared knowledge; each code repository only gets a
+pointer.
+
+## 2. Install Trama
+
+PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1 | iex
 ```
 
+bash:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh
 ```
 
-To uninstall on Windows without closing the session:
+## 3. Create the project
+
+Run this outside any git repository.
+
+PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1))) -Uninstall
+trama project :new --loom-remote "<loom-url>" demo
+Set-Location demo
 ```
 
-On Linux:
+bash:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh -s -- --uninstall
+trama project :new --loom-remote "<loom-url>" demo
+cd demo
 ```
 
-1. Create the project outside any git repository:
+## 4. Add the code repositories
 
-   ```bash
-   trama project :new --loom-remote https://github.com/<org>/<loom> demo
-   cd demo
-   ```
+```powershell
+trama repo :add "<repo-url>"
+```
 
-2. Add the code repositories by URL:
+```bash
+trama repo :add "<repo-url>"
+```
 
-   ```powershell
-   trama repo :add https://github.com/<org>/<repo>
-   ```
+## 5. Add shared knowledge
 
-3. Add shared knowledge to `loom/knowledge/main/`: `AGENTS.md`, `context/`,
-   `commands/`, `agents/`, `skills/` and `adapters/`.
+Edit `loom/knowledge/main/`: `AGENTS.md`, `context/`, `commands/`, `agents/`,
+`skills/` and `adapters/`. Canonical commands and subagents are translated for
+each agent.
 
-4. Activate the agents:
+## 6. Activate the agents
 
-   ```bash
-   trama agent :add --mode project claude
-   trama agent :add --mode project opencode
-   ```
+The default mode is `repo`; the agent lives in each repository:
 
-5. Publish the loom:
+```powershell
+trama agent :add "claude"
+```
 
-   ```bash
-   trama loom :push
-   ```
+```bash
+trama agent :add "claude"
+```
 
-6. A teammate joins from the loom URL:
+For a single project-level agent that sees everything:
 
-   ```bash
-   trama project :join https://github.com/<org>/<loom> --dir .
-   trama agent :add --mode project claude
-   ```
+```powershell
+trama agent :add --mode project "claude"
+```
 
-7. Verify with `trama project :status` and `trama repo :check`.
+## 7. Publish and join
 
-Imported commands and subagents start under
-`loom/knowledge/main/context/imported/`; move the ones you want to keep into
-`commands/` and `agents/` so every agent receives the translated version.
+```powershell
+trama loom :push
+```
+
+A teammate joins with:
+
+```powershell
+trama project :join --dir "." "<loom-url>"
+trama agent :add "claude"
+```
+
+bash:
+
+```bash
+trama project :join --dir "." "<loom-url>"
+trama agent :add "claude"
+```
+
+## 8. Verify
+
+```powershell
+trama project :status
+trama repo :check
+trama project :doctor
+```
+
+## Notes
+
+- **Claude Worktree (H-51):** a Worktree session only sees tracked files, so
+  Trama materializations under `.claude/` may not appear. Use a normal session.
+- **Migrating a v0.0.0 instance:** see
+  [import-and-migration.md](import-and-migration.md) and the guide
+  `loom/documents/docs/MIGRATING-FROM-V0.md` in the loom.
+- Imported commands and subagents start under
+  `loom/knowledge/main/context/imported/`; move the ones you keep into
+  `commands/` and `agents/`.

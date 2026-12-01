@@ -66,10 +66,8 @@ func TestParseInvalid(t *testing.T) {
 	cases := map[string]string{
 		"no frontmatter":     "# hi\n",
 		"no close":           "---\nname: a\ndescription: b\n",
-		"missing name":       "---\ndescription: b\n---\n",
 		"missing desc":       "---\nname: a\n---\n",
 		"unknown key":        "---\nname: a\ndescription: b\nother: c\n---\n",
-		"nested map":         "---\nname: a\ndescription: b\nclaude:\n  x:\n    y: z\n---\n",
 		"map with value":     "---\nname: a\ndescription: b\nclaude: x\n---\n",
 		"indented top level": "---\n  name: a\ndescription: b\n---\n",
 	}
@@ -79,6 +77,44 @@ func TestParseInvalid(t *testing.T) {
 				t.Error("Parse accepted an invalid document")
 			}
 		})
+	}
+}
+
+func TestParseWithoutName(t *testing.T) {
+	doc, err := Parse([]byte("---\ndescription: b\n---\nBody\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if doc.Name != "" || doc.Description != "b" {
+		t.Errorf("doc = %+v", doc)
+	}
+}
+
+func TestNestedAgentMap(t *testing.T) {
+	doc, err := Parse([]byte(`---
+name: reviewer
+description: Review
+opencode:
+  mode: subagent
+  permission:
+    edit: deny
+    bash: ask
+---
+Body
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if doc.OpenCode["mode"] != "subagent" || doc.OpenCode["permission.edit"] != "deny" {
+		t.Errorf("map = %v", doc.OpenCode)
+	}
+	out, err := doc.Render("opencode", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "---\ndescription: Review\nmode: subagent\npermission:\n  bash: ask\n  edit: deny\n---\nBody\n"
+	if string(out) != want {
+		t.Errorf("render = %q, want %q", out, want)
 	}
 }
 

@@ -211,6 +211,11 @@ try {
             Add-SessionPathEntry $InstallDir
         }
 
+        $other = Get-Command trama -All -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($other -and ($other.Source -ine $Target)) {
+            Write-Host "Warning: another trama is earlier in PATH: $($other.Source). Remove it or reorder PATH so $Target wins."
+        }
+
         $git = Get-Command git -ErrorAction SilentlyContinue
         if (-not $git) {
             Write-Host 'Warning: git was not found; Trama needs git 2.30 or newer.'

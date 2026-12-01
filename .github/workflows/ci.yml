@@ -134,7 +134,12 @@ jobs:
         run: |
           set -eu
           install_dir="$(mktemp -d)"
-          TRAMA_DOWNLOAD_BASE="$PWD/dist" TRAMA_INSTALL_DIR="${install_dir}" sh install.sh
+          fake="$(mktemp -d)"
+          printf '#!/bin/sh\necho fake\n' > "$fake/trama"
+          chmod +x "$fake/trama"
+          output="$(PATH="$fake:$PATH" TRAMA_DOWNLOAD_BASE="$PWD/dist" TRAMA_INSTALL_DIR="${install_dir}" sh install.sh 2>&1)"
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | grep -q "another trama is earlier in PATH"
           "${install_dir}/trama" --version
           TRAMA_INSTALL_DIR="${install_dir}" sh install.sh --uninstall
           test ! -e "${install_dir}/trama"
@@ -146,9 +151,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $installDir = Join-Path $env:RUNNER_TEMP "trama-install-pwsh"
+          $fakeDir = Join-Path $env:RUNNER_TEMP "trama-fake-pwsh"
+          New-Item -ItemType Directory -Force -Path $fakeDir | Out-Null
+          Copy-Item -LiteralPath "dist\trama-windows-amd64.exe" -Destination (Join-Path $fakeDir "trama.exe") -Force
+          $env:Path = "$fakeDir;$env:Path"
           $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
           $env:TRAMA_INSTALL_DIR = $installDir
-          ./install.ps1
+          $output = & ./install.ps1 2>&1 | Out-String
+          Write-Host $output
+          if ($output -notmatch "another trama is earlier in PATH") { throw "missing PATH warning" }
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
           $exe = Join-Path $installDir "trama.exe"
           if (-not (Test-Path $exe)) { throw "install.ps1 did not install the binary" }
@@ -163,9 +174,15 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $installDir = Join-Path $env:RUNNER_TEMP "trama-install-ps51"
+          $fakeDir = Join-Path $env:RUNNER_TEMP "trama-fake-ps51"
+          New-Item -ItemType Directory -Force -Path $fakeDir | Out-Null
+          Copy-Item -LiteralPath "dist\trama-windows-amd64.exe" -Destination (Join-Path $fakeDir "trama.exe") -Force
+          $env:Path = "$fakeDir;$env:Path"
           $env:TRAMA_DOWNLOAD_BASE = (Resolve-Path "dist").Path
           $env:TRAMA_INSTALL_DIR = $installDir
-          ./install.ps1
+          $output = & ./install.ps1 2>&1 | Out-String
+          Write-Host $output
+          if ($output -notmatch "another trama is earlier in PATH") { throw "missing PATH warning" }
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 exited $LASTEXITCODE" }
           $exe = Join-Path $installDir "trama.exe"
           if (-not (Test-Path $exe)) { throw "install.ps1 did not install the binary" }
