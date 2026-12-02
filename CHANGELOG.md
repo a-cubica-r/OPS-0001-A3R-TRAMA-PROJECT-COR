@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.0] - unreleased
+## [1.1.0] - 2026-12-02
 
 MCP servers: the team defines them once in the loom and every agent receives
 them, without secrets in the loom and without Trama ever running a server.
