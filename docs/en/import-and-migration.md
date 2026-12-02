@@ -29,4 +29,5 @@
   `context/imported/<folder>/`.
 
 `--dry-run` prints the plan and writes nothing. `--clean` only applies to a repo
-source. The full guide is in `MIGRATING-FROM-V0.md`.
+source. The full guide is in
+`loom/documents/guides/MIGRATING-FROM-V0.md` in the loom.

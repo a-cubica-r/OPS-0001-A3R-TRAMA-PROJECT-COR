@@ -28,4 +28,4 @@
   Lo que no encaja se copia bajo `context/imported/<carpeta>/`.
 
 `--dry-run` imprime el plan y no escribe. `--clean` solo aplica a repo. La guía
-completa está en `MIGRATING-FROM-V0.md`.
+completa está en `loom/documents/guides/MIGRATING-FROM-V0.md` del loom.

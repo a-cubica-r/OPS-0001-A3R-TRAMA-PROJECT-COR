@@ -53,8 +53,8 @@ trama repo :add "<url-del-repo>"
 ## 5. Añade conocimiento compartido
 
 Edita `loom/knowledge/main/`: `AGENTS.md`, `context/`, `commands/`, `agents/`,
-`skills/` y `adapters/`. Los comandos y subagentes canónicos se traducen para
-cada agente.
+`adapters/`, `mcp/` y `templates/`; el pool de skills está en `loom/skills/`. Los
+comandos y subagentes canónicos se traducen para cada agente.
 
 ## 6. Activa los agentes
 
@@ -109,7 +109,7 @@ trama project :doctor
   Usa una sesión normal.
 - **Migrar una instancia v0.0.0:** consulta
   [import-and-migration.md](import-and-migration.md) y la guía
-  `loom/documents/docs/MIGRATING-FROM-V0.md` del loom.
+  `loom/documents/guides/MIGRATING-FROM-V0.md` del loom.
 - Los comandos y subagentes importados empiezan en
   `loom/knowledge/main/context/imported/`; mueve los que conserves a `commands/`
   y `agents/`.

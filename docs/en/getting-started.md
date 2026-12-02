@@ -53,8 +53,8 @@ trama repo :add "<repo-url>"
 ## 5. Add shared knowledge
 
 Edit `loom/knowledge/main/`: `AGENTS.md`, `context/`, `commands/`, `agents/`,
-`skills/` and `adapters/`. Canonical commands and subagents are translated for
-each agent.
+`adapters/`, `mcp/` and `templates/`; the skill pool is `loom/skills/`. Canonical
+commands and subagents are translated for each agent.
 
 ## 6. Activate the agents
 
@@ -108,7 +108,7 @@ trama project :doctor
   Trama materializations under `.claude/` may not appear. Use a normal session.
 - **Migrating a v0.0.0 instance:** see
   [import-and-migration.md](import-and-migration.md) and the guide
-  `loom/documents/docs/MIGRATING-FROM-V0.md` in the loom.
+  `loom/documents/guides/MIGRATING-FROM-V0.md` in the loom.
 - Imported commands and subagents start under
   `loom/knowledge/main/context/imported/`; move the ones you keep into
   `commands/` and `agents/`.
