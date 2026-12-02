@@ -56,6 +56,13 @@ Examples label the shell: **PowerShell** or **bash**.
   `--from repo|path`, `--as knowledge|documents|tools`, `--clean ask|yes|no`,
   `--dry-run`.
 
+## mcp
+
+- `mcp :list` — team servers, repos, command or URL, references, trust,
+  personal opt-out and the agents that receive each one.
+- `mcp :disable <name>` — hide a server on this machine and re-materialize.
+- `mcp :enable <name>` — show it again; a local server asks for trust first.
+
 ## config
 
 - `config :lang [<code>]` — show or set the interface language.

@@ -99,3 +99,11 @@ Soluciones habituales:
 - `W_STRATEGY_FALLBACK` — consulta la ayuda del comando y los parámetros del mensaje.
 - `W_TARGET_EXISTS` — consulta la ayuda del comando y los parámetros del mensaje.
 - `W_TARGET_TRACKED` — consulta la ayuda del comando y los parámetros del mensaje.
+
+- `E_MCP_UNKNOWN` - `mcp :enable` o `mcp :disable` nombra un servidor que no existe.
+- `W_MCP_EXE_MISSING` - (doctor) el comando del servidor local no esta en `PATH`.
+- `W_MCP_INVALID` - se omitio una definicion MCP canonica; mira `name` y `reason`.
+- `W_MCP_REPO_REFERENCED` - `repo :remove` quito un repositorio que una definicion MCP todavia nombra.
+- `W_MCP_UNKNOWN_REPO` - una definicion MCP nombra un repositorio que no esta en el manifest.
+- `W_MCP_UNTRUSTED` - un servidor local no se materializo hasta que el miembro confia en el.
+- `W_MCP_VAR_MISSING` - (doctor) una variable referenciada no esta definida; nunca se lee su valor.

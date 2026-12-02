@@ -73,6 +73,8 @@ type State struct {
 	Agents        map[string]AgentState `json:"agents"`
 	Materialized  []Materialized        `json:"materialized"`
 	ExcludeBlocks []ExcludeBlock        `json:"excludeBlocks"`
+	MCPTrust      map[string]string     `json:"mcpTrust,omitempty"`
+	MCPDisabled   []string              `json:"mcpDisabled,omitempty"`
 }
 
 // AgentState is one active agent in the state.
@@ -289,6 +291,19 @@ func (s *State) Validate() error {
 		if !isSafeSegment(block.Repo) {
 			return formatInvalid(file)
 		}
+	}
+
+	for name, hash := range s.MCPTrust {
+		if !isSafeSegment(name) || hash == "" {
+			return formatInvalid(file)
+		}
+	}
+	seenDisabled := map[string]bool{}
+	for _, name := range s.MCPDisabled {
+		if !isSafeSegment(name) || seenDisabled[name] {
+			return formatInvalid(file)
+		}
+		seenDisabled[name] = true
 	}
 
 	return nil

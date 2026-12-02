@@ -4,6 +4,7 @@
 package materialize
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
@@ -69,6 +71,9 @@ type Entry struct {
 	Source   string
 	Hash     string
 	Content  []byte
+	// MCP marks a generated file that also carries MCP servers; a tracked
+	// target is never touched, even when Trama wrote it before.
+	MCP bool
 }
 
 // Manager materializes for one project.
@@ -78,6 +83,14 @@ type Manager struct {
 	Runner   gitx.Runner
 	DirLink  bool
 	FileLink bool
+}
+
+// MCPSelection is the set of MCP servers that reach one agent destination.
+type MCPSelection struct {
+	Definitions   []mcp.Definition
+	OpenCodeMajor int
+	GOOS          string
+	LookPath      func(string) (string, error)
 }
 
 // New probes link capability inside the project and returns a manager.
@@ -153,6 +166,83 @@ func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) (
 		return nil, warnings, err
 	}
 	return append(entries, canonicalEntries...), warnings, nil
+}
+
+// PlanWithMCP is Plan plus the canonical MCP servers that reach this
+// destination. It never runs an MCP command.
+func (m *Manager) PlanWithMCP(d driver.Driver, mode, dest string, k format.Knowledge, sel MCPSelection) ([]Entry, []Warning, error) {
+	entries, warnings, err := m.Plan(d, mode, dest, k)
+	if err != nil {
+		return nil, warnings, err
+	}
+	if len(sel.Definitions) == 0 {
+		return entries, warnings, nil
+	}
+	return m.addMCP(entries, d, mode, dest, sel)
+}
+
+// addMCP appends the Claude .mcp.json entry or merges the mcp section into the
+// OpenCode file Trama already generates.
+func (m *Manager) addMCP(entries []Entry, d driver.Driver, mode, dest string, sel MCPSelection) ([]Entry, []Warning, error) {
+	opt := mcp.Options{GOOS: sel.GOOS, LookPath: sel.LookPath, OpenCodeMajor: sel.OpenCodeMajor}
+	switch d.Name {
+	case "claude":
+		content, err := mcp.RenderClaude(sel.Definitions, opt)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries = append(entries, Entry{
+			Target:   joinRel(dest, ".mcp.json"),
+			Kind:     FileKind,
+			Strategy: linkfs.Reference,
+			Prefer:   []linkfs.Strategy{linkfs.Reference},
+			Agent:    d.Name,
+			Hash:     linkfs.HashBytes(content),
+			Content:  content,
+			MCP:      true,
+		})
+	case "opencode":
+		target := joinRel(dest, d.Targets[mode][driver.Instructions])
+		for i := range entries {
+			if entries[i].Target != target {
+				continue
+			}
+			section, err := mcp.RenderOpenCode(sel.Definitions, opt)
+			if err != nil {
+				return nil, nil, err
+			}
+			merged, err := mergeOpenCodeMCP(entries[i].Content, section)
+			if err != nil {
+				return nil, nil, err
+			}
+			entries[i].Content = merged
+			entries[i].Hash = linkfs.HashBytes(merged)
+			entries[i].MCP = true
+			return entries, nil, nil
+		}
+	}
+	return entries, nil, nil
+}
+
+// mergeOpenCodeMCP adds or replaces the mcp key of a generated opencode.json.
+func mergeOpenCodeMCP(content []byte, section json.RawMessage) ([]byte, error) {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(content, &root); err != nil {
+		return nil, err
+	}
+	root["mcp"] = section
+	data, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
+}
+
+// UndoMCP removes the .mcp.json files of one agent that are not in keep.
+func (m *Manager) UndoMCP(agent string, keep map[string]bool, st *format.State) ([]Warning, error) {
+	return m.undoWhere(st, func(entry format.Materialized) bool {
+		return entry.Agent == agent && path.Base(entry.Target) == ".mcp.json" && !keep[entry.Target]
+	})
 }
 
 // canonicalEntries translates commands and subagents for one driver. Invalid
@@ -260,6 +350,10 @@ func (m *Manager) applyEntry(entry Entry, st *format.State, guards map[string]*g
 		if err := m.ensureProjectPath(entry.Target); err != nil {
 			return nil, err
 		}
+	}
+
+	if entry.MCP && g != nil && g.Tracked(rel) {
+		return []Warning{{Code: WTargetTracked, Params: map[string]string{"repo": repo, "path": entry.Target}}}, nil
 	}
 
 	index := materializedIndex(st, entry.Target)

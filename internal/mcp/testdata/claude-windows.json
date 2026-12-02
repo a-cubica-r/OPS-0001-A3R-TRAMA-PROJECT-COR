@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "db": {
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "server"
+      ],
+      "command": "cmd",
+      "env": {
+        "DB_HOST": "${DB_HOST}"
+      }
+    },
+    "remote": {
+      "headers": {
+        "Authorization": "${TOKEN}"
+      },
+      "type": "http",
+      "url": "https://${USER}:${PASS}@example.com/mcp"
+    }
+  }
+}

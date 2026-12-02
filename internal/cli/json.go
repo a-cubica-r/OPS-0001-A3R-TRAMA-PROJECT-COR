@@ -169,6 +169,25 @@ type skillData struct {
 	Agents   []string `json:"agents"`
 }
 
+type mcpData struct {
+	Name       string   `json:"name"`
+	Type       string   `json:"type"`
+	Repos      []string `json:"repos"`
+	Target     string   `json:"target"`
+	References []string `json:"references"`
+	Trusted    bool     `json:"trusted"`
+	Disabled   bool     `json:"disabled"`
+	Agents     []string `json:"agents"`
+}
+
+type mcpToggleData struct {
+	Name     string `json:"name"`
+	Disabled bool   `json:"disabled"`
+	Enabled  bool   `json:"enabled"`
+	Agents   int    `json:"agents"`
+	Entries  int    `json:"entries"`
+}
+
 type loomPushData struct {
 	Changes   []string `json:"changes"`
 	Subject   string   `json:"subject"`
@@ -202,6 +221,8 @@ type importData struct {
 	Conflicts  int               `json:"conflicts"`
 	Excluded   int               `json:"excluded"`
 	Skills     int               `json:"skills"`
+	MCP        []string          `json:"mcp"`
+	MCPVars    []string          `json:"mcp_vars"`
 	Cleanup    []string          `json:"cleanup"`
 	Committed  bool              `json:"cleanup_commit"`
 	PushReason string            `json:"push_skipped,omitempty"`
@@ -617,12 +638,47 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			}
 			data := importData{Source: result.Plan.SourceName, Copied: result.Copied, Identical: result.Identical,
 				Conflicts: result.Conflicts, Excluded: result.Excluded, Skills: result.SkillsAdded,
+				MCP: result.MCP, MCPVars: result.MCPVars,
 				Cleanup: result.Cleanup, Committed: result.CleanupCommit, PushReason: result.PushWarning,
 				DryRun: action.Mod("dry-run") == "true"}
 			for _, entry := range result.Plan.Entries {
 				data.Plan = append(data.Plan, importEntryData{Source: entry.Source, Target: entry.Target, Action: entry.Action})
 			}
 			return write(true, data, nil, materializeWarnings(lang, result.Warnings))
+		}
+	case "mcp":
+		runner, root, err := openProject()
+		if err != nil {
+			return fail(err)
+		}
+		switch action.Name {
+		case "list":
+			statuses, warnings, err := ops.ListMCP(root, policy)
+			if err != nil {
+				return fail(err)
+			}
+			var data []mcpData
+			for _, status := range statuses {
+				data = append(data, mcpData{
+					Name: status.Name, Type: status.Type, Repos: status.Repos, Target: status.Target,
+					References: status.References, Trusted: status.Trusted, Disabled: status.Disabled,
+					Agents: status.Agents,
+				})
+			}
+			return write(true, data, nil, materializeWarnings(lang, warnings))
+		case "disable", "enable":
+			if err := migrate.EnsureNoPending(root); err != nil {
+				return fail(err)
+			}
+			enable := action.Name == "enable"
+			result, err := ops.SetMCPEnabled(runner, ops.MCPStateOptions{
+				Root: root, Name: *action.Arg, Enable: enable, URLPolicy: policy,
+			})
+			if err != nil {
+				return fail(err)
+			}
+			return write(true, mcpToggleData{Name: result.Name, Disabled: result.Disabled, Enabled: !result.Disabled,
+				Agents: result.Agents, Entries: result.Entries}, nil, materializeWarnings(lang, result.Warnings))
 		}
 	case "config":
 		if action.Name != "lang" {
@@ -698,6 +754,9 @@ func opsWarnings(lang string, warnings []ops.Warning) []jsonWarning {
 	var out []jsonWarning
 	for _, warning := range warnings {
 		params := map[string]string{}
+		for key, value := range warning.Params {
+			params[key] = value
+		}
 		if warning.Reason != "" {
 			params["reason"] = warning.Reason
 		}
@@ -763,6 +822,18 @@ func warningMessage(lang string, warning materialize.Warning) string {
 		return i18n.T(lang, "warn.import.cleanup_skipped", nil)
 	case ops.WImportNothing:
 		return i18n.T(lang, "warn.import.nothing", nil)
+	case ops.WMCPInvalid:
+		return i18n.T(lang, "warn.mcp.invalid", params)
+	case ops.WMCPUntrusted:
+		return i18n.T(lang, "warn.mcp.untrusted", params)
+	case ops.WMCPUnknownRepo:
+		return i18n.T(lang, "warn.mcp.unknown_repo", params)
+	case ops.WMCPRepoReferenced:
+		return i18n.T(lang, "warn.mcp.repo_referenced", params)
+	case ops.WMCPVarMissing:
+		return i18n.T(lang, "warn.mcp.var_missing", params)
+	case ops.WMCPExeMissing:
+		return i18n.T(lang, "warn.mcp.exe_missing", params)
 	case "W_PUSH_SKIPPED":
 		reason := params["reason"]
 		switch reason {

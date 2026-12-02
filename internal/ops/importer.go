@@ -14,6 +14,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
@@ -42,7 +43,7 @@ const (
 const importMaxSize = 1 << 20
 
 var importRepoCandidates = []string{
-	"AGENTS.md", "CLAUDE.md", "GEMINI.md", "opencode.json", "opencode.jsonc",
+	"AGENTS.md", "CLAUDE.md", "GEMINI.md", "opencode.json", "opencode.jsonc", ".mcp.json",
 	".claude", ".opencode", ".agents", ".cursor/rules", ".cursorrules",
 	".windsurfrules", ".clinerules", ".github/copilot-instructions.md",
 }
@@ -81,7 +82,16 @@ type ImportPlan struct {
 	Warnings   []materialize.Warning
 	Cleanup    []string
 	Skills     []importSkill
+	MCPs       []string
+	MCPVars    []string
 	files      []importFile
+	mcpFiles   []importMCPFile
+}
+
+type importMCPFile struct {
+	target string
+	def    mcp.Definition
+	action string
 }
 
 type importFile struct {
@@ -89,6 +99,7 @@ type importFile struct {
 	target string // absolute
 	rel    string // source-relative slash path
 	hash   string
+	data   []byte
 }
 
 type importSkill struct {
@@ -107,6 +118,8 @@ type ImportResult struct {
 	Conflicts      int
 	Excluded       int
 	SkillsAdded    int
+	MCP            []string
+	MCPVars        []string
 	Cleanup        []string
 	CleanupCommit  bool
 	PushWarning    string
@@ -180,6 +193,7 @@ func planRepoImport(r gitx.Runner, root string, opts ImportOptions) (ImportPlan,
 	excluded := excludedMaterializations(st, name)
 
 	plan := ImportPlan{SourceName: name}
+	planMCPFiles(&plan, repoDir, loom, importedRoot, name)
 	for _, candidate := range importRepoCandidates {
 		abs := filepath.Join(repoDir, filepath.FromSlash(candidate))
 		info, err := os.Lstat(abs)
@@ -245,6 +259,10 @@ func planRepoCandidate(
 }
 
 func addRepoFile(plan *ImportPlan, repoDir, abs, rel, importedRoot string) error {
+	base := path.Base(rel)
+	if base == ".mcp.json" || strings.EqualFold(base, "opencode.jsonc") {
+		return nil
+	}
 	file, ok, warning := safeImportFile(abs, rel, "")
 	if warning != nil {
 		plan.Warnings = append(plan.Warnings, *warning)
@@ -253,8 +271,9 @@ func addRepoFile(plan *ImportPlan, repoDir, abs, rel, importedRoot string) error
 	if !ok {
 		return nil
 	}
+	file = sanitizeOpenCode(file)
 	target := filepath.Join(importedRoot, filepath.FromSlash(rel))
-	plan.files = append(plan.files, importFile{source: file.source, target: target, rel: rel, hash: file.hash})
+	plan.files = append(plan.files, importFile{source: file.source, target: target, rel: rel, hash: file.hash, data: file.data})
 	plan.Entries = append(plan.Entries, ImportEntry{
 		Source: rel, Target: projectRel(target), Action: ImportCopy,
 	})
@@ -326,8 +345,12 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 		files, warnings := collectSafeTree(source)
 		plan.Warnings = append(plan.Warnings, warnings...)
 		for _, file := range files {
+			file, ok := filterImportFile(file)
+			if !ok {
+				continue
+			}
 			target := filepath.Join(targetRoot, filepath.FromSlash(file.rel))
-			plan.files = append(plan.files, importFile{source: file.source, target: target, rel: file.rel, hash: file.hash})
+			plan.files = append(plan.files, importFile{source: file.source, target: target, rel: file.rel, hash: file.hash, data: file.data})
 			plan.Entries = append(plan.Entries, ImportEntry{Source: file.rel, Target: projectRel(target), Action: ImportCopy})
 		}
 		finalizePlan(&plan)
@@ -335,6 +358,7 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 	}
 
 	importedRoot := filepath.Join(loom, "knowledge", "main", "context", "imported", sourceName)
+	planMCPFiles(&plan, source, loom, importedRoot, sourceName)
 	if !isV0Knowledge(source) {
 		if _, err := os.Stat(importedRoot); err == nil {
 			return ImportPlan{}, importExists(importedRoot)
@@ -342,8 +366,12 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 		files, warnings := collectSafeTree(source)
 		plan.Warnings = append(plan.Warnings, warnings...)
 		for _, file := range files {
+			file, ok := filterImportFile(file)
+			if !ok {
+				continue
+			}
 			target := filepath.Join(importedRoot, filepath.FromSlash(file.rel))
-			plan.files = append(plan.files, importFile{source: file.source, target: target, rel: file.rel, hash: file.hash})
+			plan.files = append(plan.files, importFile{source: file.source, target: target, rel: file.rel, hash: file.hash, data: file.data})
 			plan.Entries = append(plan.Entries, ImportEntry{Source: file.rel, Target: projectRel(target), Action: ImportCopy})
 		}
 		finalizePlan(&plan)
@@ -356,7 +384,8 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 	files, warnings := collectSafeTree(source)
 	plan.Warnings = append(plan.Warnings, warnings...)
 	for _, file := range files {
-		if strings.HasPrefix(file.rel, "skills/") {
+		file, ok := filterImportFile(file)
+		if !ok || strings.HasPrefix(file.rel, "skills/") {
 			continue
 		}
 		target, action, warning := pathImportTarget(loom, sourceName, file.rel)
@@ -375,7 +404,7 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 			plan.Entries = append(plan.Entries, ImportEntry{Source: file.rel, Target: projectRel(target), Action: action})
 			continue
 		}
-		plan.files = append(plan.files, importFile{source: file.source, target: target, rel: file.rel, hash: file.hash})
+		plan.files = append(plan.files, importFile{source: file.source, target: target, rel: file.rel, hash: file.hash, data: file.data})
 		plan.Entries = append(plan.Entries, ImportEntry{Source: file.rel, Target: projectRel(target), Action: action})
 	}
 	if skills, err := planPathSkills(&plan, source, sourceName, loom); err != nil || skills {
@@ -526,6 +555,7 @@ type safeFile struct {
 	source string
 	rel    string
 	hash   string
+	data   []byte
 }
 
 func collectSafeTree(root string) ([]safeFile, []materialize.Warning) {
@@ -583,7 +613,7 @@ func safeImportFile(abs, rel, _ string) (safeFile, bool, *materialize.Warning) {
 	if err != nil {
 		return safeFile{}, false, nil
 	}
-	return safeFile{source: abs, rel: rel, hash: hashBytes(data)}, true, nil
+	return safeFile{source: abs, rel: rel, hash: hashBytes(data), data: data}, true, nil
 }
 
 func isImportSecret(rel string) bool {
@@ -594,6 +624,32 @@ func isImportSecret(rel string) bool {
 		}
 	}
 	return false
+}
+
+// filterImportFile drops the raw .mcp.json (and the unparseable JSONC variant)
+// and sanitizes an opencode.json that carries an mcp section. The canonical
+// files are planned separately.
+func filterImportFile(file safeFile) (safeFile, bool) {
+	base := path.Base(file.rel)
+	if base == ".mcp.json" || strings.EqualFold(base, "opencode.jsonc") {
+		return file, false
+	}
+	return sanitizeOpenCode(file), true
+}
+
+// sanitizeOpenCode strips the mcp section of an imported opencode.json, so no
+// literal value from it reaches the loom through the copied file.
+func sanitizeOpenCode(file safeFile) safeFile {
+	if !strings.EqualFold(path.Base(file.rel), "opencode.json") {
+		return file
+	}
+	out, had, err := mcp.StripOpenCodeMCP(file.data)
+	if err != nil || !had {
+		return file
+	}
+	file.data = out
+	file.hash = hashBytes(out)
+	return file
 }
 
 func hashBytes(data []byte) string {
@@ -649,6 +705,8 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 		return ImportResult{}, err
 	}
 	result := ImportResult{Plan: plan, Warnings: plan.Warnings}
+	result.MCP = append([]string(nil), plan.MCPs...)
+	result.MCPVars = append([]string(nil), plan.MCPVars...)
 	if opts.DryRun {
 		return result, nil
 	}
@@ -666,14 +724,21 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 	}
 
 	for _, file := range plan.files {
-		data, err := os.ReadFile(file.source)
-		if err != nil {
-			return result, err
+		data := file.data
+		if data == nil {
+			var err error
+			data, err = os.ReadFile(file.source)
+			if err != nil {
+				return result, err
+			}
 		}
 		if err := writeImport(file.target, data); err != nil {
 			return result, err
 		}
 		result.Copied++
+	}
+	if err := writeMCPFiles(plan, &result); err != nil {
+		return result, err
 	}
 	for _, entry := range plan.Entries {
 		switch entry.Action {

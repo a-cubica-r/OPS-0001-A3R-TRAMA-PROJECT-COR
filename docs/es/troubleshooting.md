@@ -18,6 +18,15 @@
 - **Archivo de agente sin actualizar**: nunca se sobrescribe un destino
   versionado o ajeno (`W_TARGET_TRACKED`/`W_TARGET_EXISTS`); una copia editada
   se conserva (`W_LOCAL_EDIT`). Revisa `project :doctor`.
+- **Falta una variable de un MCP**: `project :doctor` lista `W_MCP_VAR_MISSING`
+  sin leer el valor. En Windows una variable de usuario nueva solo llega a los
+  procesos lanzados después: reabre el agente o la app.
+- **Un MCP con `npx` no arranca en Windows**: el driver de Claude envuelve como
+  `cmd /c` los comandos que resuelven a `.cmd`/`.bat`; el de OpenCode no (2.4.x
+  lanza `npx` directo). El archivo canónico nunca lleva el envoltorio.
+- **Headers de un MCP remoto**: la expansión de variables en `headers` de un
+  servidor remoto no está verificada en la app de escritorio (P-15); prefiere
+  `env` para servidores locales y revisa los logs del agente.
 - **Comando no encontrado tras instalar**: abre una terminal nueva; el instalador
   solo toca el PATH de usuario cuando usa la carpeta por defecto.
 

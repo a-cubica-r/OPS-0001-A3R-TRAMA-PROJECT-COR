@@ -13,6 +13,15 @@ Trama es conservadora con las escrituras y la ejecución.
 - `knowledge :import` y `skill :add` copian solo archivos regulares, omiten
   enlaces y nombres de secretos, y nunca ejecutan scripts importados.
   `W_SKILL_SCRIPTS` los lista para revisión.
+- Las definiciones MCP del loom guardan solo referencias `${NOMBRE}`.
+  `loom :push` rechaza un valor literal en `env` o `headers`, y credenciales
+  literales en una URL (`E_LOOM_SECRET_SUSPECT`); `knowledge :import` convierte
+  todo literal que encuentra y lista las variables creadas, nunca sus valores.
+- Trama nunca ejecuta un comando MCP. La primera vez que un servidor local llega
+  a una máquina, muestra el comando y pide confianza. Un MCP local hereda
+  **todas** las variables de entorno del miembro, y todo lo que devuelve llega al
+  proveedor del modelo; la pregunta lo dice. Un servidor remoto no ejecuta nada
+  localmente.
 - `tools/` es dato: Trama nunca ejecuta nada de ahí.
 - Las únicas operaciones de red son `clone`, `fetch`, `ls-remote` y `push` de
   git, y las descargas HTTPS de los instaladores verificadas con SHA-256.

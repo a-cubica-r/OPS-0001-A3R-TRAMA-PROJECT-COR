@@ -24,6 +24,7 @@ const WarningPublicRepoPrivateLoom = "W_PUBLIC_REPO_PRIVATE_LOOM"
 type Warning struct {
 	Code   string
 	Reason string
+	Params map[string]string
 }
 
 // RepoOptions are the inputs of repo :list, repo :remove and repo :fetch.
@@ -229,6 +230,7 @@ func RemoveRepo(r gitx.Runner, opts RepoOptions) (RemoveRepoResult, error) {
 
 	dir := filepath.Join(root, "repos", opts.Name)
 	result := RemoveRepoResult{Name: opts.Name, Path: dir}
+	result.Warnings = append(result.Warnings, repoMCPWarnings(root, opts.Name)...)
 
 	info, err := os.Stat(dir)
 	switch {

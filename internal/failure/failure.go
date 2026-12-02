@@ -69,6 +69,7 @@ const (
 	CodeSkillInvalid       = "E_SKILL_INVALID"
 	CodeSkillExists        = "E_SKILL_EXISTS"
 	CodeSkillSource        = "E_SKILL_SOURCE"
+	CodeMCPUnknown         = "E_MCP_UNKNOWN"
 	CodeProjectDirNotEmpty = "E_PROJECT_DIR_NOT_EMPTY"
 	CodeProjectInvalidName = "E_PROJECT_INVALID_NAME"
 	CodeProjectInsideRepo  = "E_PROJECT_INSIDE_REPO"

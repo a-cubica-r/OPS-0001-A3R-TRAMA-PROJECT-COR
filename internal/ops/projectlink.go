@@ -21,6 +21,7 @@ type ProjectLinkOptions struct {
 	Missing     string
 	Interactive bool
 	Confirm     func([]string) (bool, error)
+	MCP         MCPOptions
 	URLPolicy   urlnorm.Policy
 	// SkipMissing is used by loom :pull: repos without a clone are reported in
 	// NewRepos instead of aborting or being cloned.
@@ -90,6 +91,7 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 		driver  driver.Driver
 		mode    string
 		repos   []string
+		agent   mcpAgent
 		entries []materialize.Entry
 	}
 	plans := make([]agentPlan, 0, len(names))
@@ -115,7 +117,20 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 			plan.repos = repos
 			required = append(required, repos...)
 		}
+		plan.agent = mcpAgent{Name: name, Mode: state.Mode, Repos: plan.repos}
 		plans = append(plans, plan)
+	}
+	manifest, err := readLoom(filepath.Join(root, "loom"), opts.URLPolicy)
+	if err != nil {
+		return ProjectLinkResult{}, err
+	}
+	mcpAgents := make([]mcpAgent, 0, len(plans))
+	for _, plan := range plans {
+		mcpAgents = append(mcpAgents, plan.agent)
+	}
+	mcpPlan, mcpWarnings, err := buildMCPPlan(root, &st, manifest, mcpAgents, opts.MCP)
+	if err != nil {
+		return ProjectLinkResult{}, err
 	}
 
 	var newRepos []string
@@ -137,8 +152,24 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 	}
 
 	var planWarnings []materialize.Warning
+	planWarnings = append(planWarnings, mcpWarnings...)
 	for i := range plans {
-		entries, plannedWarnings, err := planEntries(m, plans[i].driver, plans[i].mode, plans[i].repos, knowledge)
+		var entries []materialize.Entry
+		var plannedWarnings []materialize.Warning
+		if plans[i].mode == "project" {
+			entries, plannedWarnings, err = m.PlanWithMCP(plans[i].driver, "project", ".", knowledge,
+				mcpPlan.selection(plans[i].agent, "", opts.MCP))
+		} else {
+			for _, repo := range plans[i].repos {
+				planned, warnings, err := m.PlanWithMCP(plans[i].driver, "repo", "repos/"+repo, knowledge,
+					mcpPlan.selection(plans[i].agent, repo, opts.MCP))
+				if err != nil {
+					return ProjectLinkResult{}, err
+				}
+				entries = append(entries, planned...)
+				plannedWarnings = append(plannedWarnings, warnings...)
+			}
+		}
 		if err != nil {
 			return ProjectLinkResult{}, err
 		}
@@ -151,6 +182,11 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 	for _, plan := range plans {
 		got, err := m.Apply(plan.name, plan.entries, &st)
 		warnings = append(warnings, got...)
+		if err != nil {
+			return ProjectLinkResult{Agents: len(names), Warnings: warnings}, err
+		}
+		undoWarnings, err := m.UndoMCP(plan.name, mcpKeepTargets(plan.entries), &st)
+		warnings = append(warnings, undoWarnings...)
 		if err != nil {
 			return ProjectLinkResult{Agents: len(names), Warnings: warnings}, err
 		}

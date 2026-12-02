@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - unreleased
+
+MCP servers: the team defines them once in the loom and every agent receives
+them, without secrets in the loom and without Trama ever running a server.
+
+### Added
+
+- Canonical MCP definition `knowledge/main/mcp/<name>.json` (`local` and
+  `remote`), strict validation, `${NAME}` references only in `env`, `headers`
+  and URL credentials, and `W_MCP_INVALID`/`W_MCP_UNKNOWN_REPO`.
+- Translation to Claude `.mcp.json` (with the Windows `cmd /c` wrapper for
+  `.cmd`/`.bat` commands) and to the generated OpenCode `opencode.json`
+  (`{env:NAME}`, V2 `mcp.servers`, V1 only for a detected 1.x).
+- Per-repo selection, personal `mcp :list`/`:disable`/`:enable`, and trust for
+  local servers stored by hash of `type + command + args` in `.trama/state.json`;
+  the prompt states that a local MCP inherits the whole user environment.
+- `knowledge :import` converts `.mcp.json` and the `mcp` section of
+  `opencode.json` into canonical files, turns every literal into
+  `${<SERVER>_<KEY>}`, lists the variables created and never copies the raw
+  files.
+- `loom :push` rejects literal MCP secrets; `project :doctor` reports missing
+  variables (presence only) and executables; `repo :remove` warns when a
+  definition still names the removed repo.
+- `loom :push` shows the change list before committing and pushing and hides
+  git's `create mode` summary.
+
+### Fixed
+
+- MCP `claude`/`opencode` overrides are restricted to `timeout` (and `enabled`/
+  `oauth` for OpenCode); `oauth` text values must be `${NAME}` references except
+  `scope`. Trust hashes and the push secret check include the overrides.
+
+### Changed
+
+- New English and Spanish `mcp.md`, and updated commands, JSON, errors, security
+  and troubleshooting documentation.
+
 ## [1.0.1] - 2026-12-01
 
 Fixes from the first real migration of Trama itself.

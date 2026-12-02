@@ -78,6 +78,7 @@ func NewProject(r gitx.Runner, opts ProjectNewOptions) (ProjectNewResult, error)
 		filepath.Join(loom, "knowledge", "main", "context", "imported"),
 		filepath.Join(loom, "knowledge", "main", "commands"),
 		filepath.Join(loom, "knowledge", "main", "agents"),
+		filepath.Join(loom, "knowledge", "main", "mcp"),
 		filepath.Join(loom, "knowledge", "main", "templates"),
 		filepath.Join(loom, "knowledge", "main", "adapters", "claude"),
 		filepath.Join(loom, "knowledge", "main", "adapters", "opencode"),
@@ -166,6 +167,8 @@ func newState(createdWith string) format.State {
 		Agents:        map[string]format.AgentState{},
 		Materialized:  []format.Materialized{},
 		ExcludeBlocks: []format.ExcludeBlock{},
+		MCPTrust:      map[string]string{},
+		MCPDisabled:   []string{},
 	}
 }
 

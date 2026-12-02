@@ -153,6 +153,16 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runKnowledgeImport(inv.Actions[0], lang, p, policy)
 		}
 	}
+	if inv.Subject == "mcp" {
+		switch inv.Actions[0].Name {
+		case "list":
+			return runMCPList(lang, p, policy)
+		case "disable":
+			return runMCPToggle(inv.Actions[0], false, lang, p, policy)
+		case "enable":
+			return runMCPToggle(inv.Actions[0], true, lang, p, policy)
+		}
+	}
 	if inv.Subject == "skill" {
 		switch inv.Actions[0].Name {
 		case "add":
@@ -224,11 +234,13 @@ func runProjectLink(action grammar.Action, lang string, p *ui.Printer, policy ur
 	if code, blocked := pendingWrite(root, lang, p); blocked {
 		return code
 	}
+	interactive := stdinIsTerminal()
 	result, err := ops.LinkProject(runner, ops.ProjectLinkOptions{
 		Root:        root,
 		Missing:     action.Mod("missing"),
-		Interactive: stdinIsTerminal(),
+		Interactive: interactive,
 		Confirm:     confirmMissing(lang, p),
+		MCP:         mcpOptions(lang, p, interactive),
 		URLPolicy:   policy,
 	})
 	if err != nil {
@@ -441,6 +453,16 @@ func doctorKey(code string) string {
 		return "cli.project.doctor.migration_pending"
 	case ops.DoctorDuplicateSkills:
 		return "cli.project.doctor.duplicate_skills"
+	case ops.WMCPInvalid:
+		return "cli.project.doctor.mcp_invalid"
+	case ops.WMCPUnknownRepo:
+		return "cli.project.doctor.mcp_unknown_repo"
+	case ops.WMCPVarMissing:
+		return "cli.project.doctor.mcp_var_missing"
+	case ops.WMCPExeMissing:
+		return "cli.project.doctor.mcp_exe_missing"
+	case ops.DoctorMCPRestart:
+		return "cli.project.doctor.mcp_restart"
 	default:
 		return code
 	}
@@ -478,18 +500,20 @@ func runLoomPush(action grammar.Action, lang string, p *ui.Printer) int {
 		Root:        root,
 		Message:     action.Mod("message"),
 		Interactive: interactive,
+		OnChanges: func(changes []string) {
+			if len(changes) > 0 {
+				p.Info(i18n.T(lang, "cli.loom.push.changes", nil))
+				for _, change := range changes {
+					p.Detail(change)
+				}
+			}
+		},
 	})
 	stop()
 	if err != nil {
 		return fail(p, lang, err)
 	}
 
-	if len(result.Changes) > 0 {
-		p.Info(i18n.T(lang, "cli.loom.push.changes", nil))
-		for _, change := range result.Changes {
-			p.Detail(change)
-		}
-	}
 	if result.Committed {
 		p.OK(i18n.T(lang, "cli.loom.push.committed", map[string]string{
 			"subject": result.Subject,
@@ -518,6 +542,7 @@ func runLoomPull(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	result, err := ops.PullLoom(runner, ops.LoomPullOptions{
 		Root:        root,
 		Interactive: interactive,
+		MCP:         mcpOptions(lang, p, interactive),
 		URLPolicy:   policy,
 	})
 	stop()
@@ -712,6 +737,7 @@ func runKnowledgeImport(action grammar.Action, lang string, p *ui.Printer, polic
 			})
 		}
 		p.Table(rows)
+		writeMCPImport(p, lang, result.MCP, result.MCPVars)
 		writeMaterializeWarnings(p, lang, result.Warnings)
 		return 0
 	}
@@ -723,6 +749,7 @@ func runKnowledgeImport(action grammar.Action, lang string, p *ui.Printer, polic
 		"skills":    strconv.Itoa(result.SkillsAdded),
 		"source":    result.Plan.SourceName,
 	}))
+	writeMCPImport(p, lang, result.MCP, result.MCPVars)
 	if result.CleanupCommit {
 		p.Info(i18n.T(lang, "cli.import.cleanup", map[string]string{
 			"count": strconv.Itoa(len(result.Cleanup)),
@@ -1116,6 +1143,7 @@ func runAgentAdd(action grammar.Action, lang string, p *ui.Printer, policy urlno
 		Missing:     action.Mod("missing"),
 		Interactive: interactive,
 		Confirm:     confirmMissing(lang, p),
+		MCP:         mcpOptions(lang, p, interactive),
 		URLPolicy:   policy,
 	})
 	stop()
@@ -1277,6 +1305,12 @@ func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize
 			p.Warn(i18n.T(lang, "warn.import.cleanup_skipped", nil))
 		case ops.WImportNothing:
 			p.Warn(i18n.T(lang, "warn.import.nothing", nil))
+		case ops.WMCPInvalid:
+			p.Warn(i18n.T(lang, "warn.mcp.invalid", warning.Params))
+		case ops.WMCPUntrusted:
+			p.Warn(i18n.T(lang, "warn.mcp.untrusted", warning.Params))
+		case ops.WMCPUnknownRepo:
+			p.Warn(i18n.T(lang, "warn.mcp.unknown_repo", warning.Params))
 		}
 	}
 }
@@ -1326,6 +1360,8 @@ func writeWarnings(p *ui.Printer, lang string, warnings []ops.Warning) {
 			}))
 		case ops.WarningPublicRepoPrivateLoom:
 			p.Warn(i18n.T(lang, "warn.public_repo_private_loom", nil))
+		case ops.WMCPRepoReferenced:
+			p.Warn(i18n.T(lang, "warn.mcp.repo_referenced", warning.Params))
 		}
 	}
 }

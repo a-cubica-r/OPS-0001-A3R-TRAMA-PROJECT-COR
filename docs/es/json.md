@@ -39,7 +39,9 @@ leer. `--help --json` es `E_CLI_FLAG_CONFLICT`. `--version --json` devuelve
 | `skill :remove` | `skill` |
 | `loom :push` | `changes`, `subject`, `branch`, `remote`, `committed`, `pushed`, `up_to_date` |
 | `loom :pull` | `branch`, `updated`, `up_to_date`, `agents`, `entries`, `new_repos`, `removed_repos` |
-| `knowledge :import` | `source`, contadores, `cleanup`, `committed`, `dry_run`, `plan[]` |
+| `knowledge :import` | `source`, contadores, `mcp[]`, `mcp_vars[]`, `cleanup`, `committed`, `dry_run`, `plan[]` |
+| `mcp :list` | array de `name`, `type`, `repos[]`, `target`, `references[]`, `trusted`, `disabled`, `agents[]` |
+| `mcp :disable` / `:enable` | `name`, `disabled`, `enabled`, `agents`, `entries` |
 | `config :lang` | `lang`, `origin`, `saved` |
 
 Los avisos siempre tienen `code`, `params` y `message` traducido. El número de

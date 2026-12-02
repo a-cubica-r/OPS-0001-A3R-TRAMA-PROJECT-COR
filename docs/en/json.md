@@ -39,7 +39,9 @@ read. `--help --json` is `E_CLI_FLAG_CONFLICT`. `--version --json` returns
 | `skill :remove` | `skill` |
 | `loom :push` | `changes`, `subject`, `branch`, `remote`, `committed`, `pushed`, `up_to_date` |
 | `loom :pull` | `branch`, `updated`, `up_to_date`, `agents`, `entries`, `new_repos`, `removed_repos` |
-| `knowledge :import` | `source`, counts, `cleanup`, `committed`, `dry_run`, `plan[]` |
+| `knowledge :import` | `source`, counts, `mcp[]`, `mcp_vars[]`, `cleanup`, `committed`, `dry_run`, `plan[]` |
+| `mcp :list` | array of `name`, `type`, `repos[]`, `target`, `references[]`, `trusted`, `disabled`, `agents[]` |
+| `mcp :disable` / `:enable` | `name`, `disabled`, `enabled`, `agents`, `entries` |
 | `config :lang` | `lang`, `origin`, `saved` |
 
 Warnings always have `code`, `params` and a translated `message`. The schema

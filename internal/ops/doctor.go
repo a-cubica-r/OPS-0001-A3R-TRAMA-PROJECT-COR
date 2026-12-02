@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
@@ -40,6 +42,10 @@ type DoctorOptions struct {
 	ConfigPath string
 	URLPolicy  urlnorm.Policy
 	Probe      func(driver.Probe) (string, error)
+	// EnvPresent checks only presence; the value is never read into output.
+	EnvPresent func(string) bool
+	LookPath   func(string) (string, error)
+	GOOS       string
 }
 
 // DoctorFinding is one non-blocking diagnostic.
@@ -112,6 +118,7 @@ func Doctor(r gitx.Runner, opts DoctorOptions) (DoctorReport, error) {
 	}
 
 	report.Findings = append(report.Findings, agentFileFindings(r, root, st, manifest)...)
+	report.Findings = append(report.Findings, mcpDoctorFindings(root, st, manifest, opts)...)
 
 	files, err := migrate.Default().Pending(root, opts.ConfigPath)
 	if err != nil {
@@ -324,4 +331,78 @@ func versionParts(version string) [3]int {
 		parts[i], _ = strconv.Atoi(part)
 	}
 	return parts
+}
+
+// mcpDoctorFindings checks the presence of every referenced variable and of the
+// local executable. It never reads a value and never runs a command.
+func mcpDoctorFindings(root string, st format.State, manifest format.Manifest, opts DoctorOptions) []DoctorFinding {
+	_, warnings, err := loadMCP(root)
+	if err != nil {
+		return nil
+	}
+	var findings []DoctorFinding
+	for _, warning := range warnings {
+		findings = append(findings, DoctorFinding{Code: warning.Code, Params: warning.Params})
+	}
+
+	copyState := st
+	agents := mcpAgentList(root, st, opts.URLPolicy)
+	plan, _, err := buildMCPPlan(root, &copyState, manifest, agents, MCPOptions{})
+	if err != nil {
+		return findings
+	}
+	seen := map[string]bool{}
+	var selected []mcp.Definition
+	for _, def := range plan.Project {
+		if !seen[def.Name] {
+			seen[def.Name] = true
+			selected = append(selected, def)
+		}
+	}
+	for _, defs := range plan.ByRepo {
+		for _, def := range defs {
+			if !seen[def.Name] {
+				seen[def.Name] = true
+				selected = append(selected, def)
+			}
+		}
+	}
+	sort.Slice(selected, func(i, j int) bool { return selected[i].Name < selected[j].Name })
+
+	present := opts.EnvPresent
+	if present == nil {
+		present = func(name string) bool {
+			_, ok := os.LookupEnv(name)
+			return ok
+		}
+	}
+	find := opts.LookPath
+	if find == nil {
+		find = exec.LookPath
+	}
+	mcpFinding := false
+	for _, def := range selected {
+		for _, variable := range def.References() {
+			if !present(variable) {
+				mcpFinding = true
+				findings = append(findings, DoctorFinding{Code: WMCPVarMissing,
+					Params: map[string]string{"name": def.Name, "var": variable}})
+			}
+		}
+		if def.Type == mcp.TypeLocal {
+			if _, err := find(def.Command); err != nil {
+				mcpFinding = true
+				findings = append(findings, DoctorFinding{Code: WMCPExeMissing,
+					Params: map[string]string{"name": def.Name, "command": def.Command}})
+			}
+		}
+	}
+	goos := opts.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if mcpFinding && goos == "windows" {
+		findings = append(findings, DoctorFinding{Code: DoctorMCPRestart})
+	}
+	return findings
 }

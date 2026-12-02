@@ -18,6 +18,15 @@
 - **Agent file not updated**: a tracked or unmanaged target is never overwritten
   (`W_TARGET_TRACKED`/`W_TARGET_EXISTS`); a locally edited copy is kept
   (`W_LOCAL_EDIT`). Check `project :doctor`.
+- **MCP variable missing**: `project :doctor` lists `W_MCP_VAR_MISSING` without
+  reading the value. On Windows a new user variable only reaches processes
+  started afterwards: reopen the agent or the app.
+- **`npx` MCP does not start on Windows**: the Claude driver wraps commands that
+  resolve to `.cmd`/`.bat` as `cmd /c`; the OpenCode driver does not (2.4.x
+  launches `npx` directly). The canonical file never contains the wrapper.
+- **Remote MCP headers**: variable expansion in `headers` of a remote server is
+  not verified in the desktop app (P-15); prefer `env` for local servers and
+  check the agent's own logs.
 - **Command not found after install**: open a new terminal; the installer adds
   the install folder to the user PATH only when it uses the default location.
 

@@ -22,6 +22,9 @@ type LoomPushOptions struct {
 	Root        string
 	Message     string
 	Interactive bool
+	// OnChanges runs after the change list is known and before the commit and
+	// the push; the CLI uses it to show the list first.
+	OnChanges func([]string)
 }
 
 // LoomPushResult reports what loom :push saw and did.
@@ -66,9 +69,19 @@ func PushLoom(r gitx.Runner, opts LoomPushOptions) (LoomPushResult, error) {
 		return LoomPushResult{}, err
 	}
 	result := LoomPushResult{Changes: changes, Branch: branch}
-	if suspects := secretSuspects(changes); len(suspects) > 0 {
+	suspects := secretSuspects(changes)
+	mcpSuspects, err := mcpSecretSuspects(loom, changes)
+	if err != nil {
+		return result, err
+	}
+	suspects = append(suspects, mcpSuspects...)
+	if len(suspects) > 0 {
 		return result, failure.New(failure.CodeLoomSecretSuspect, "error.loom.secret_suspect",
 			map[string]string{"files": strings.Join(suspects, ", ")})
+	}
+
+	if opts.OnChanges != nil {
+		opts.OnChanges(changes)
 	}
 
 	if len(changes) > 0 {
@@ -81,7 +94,7 @@ func PushLoom(r gitx.Runner, opts LoomPushOptions) (LoomPushResult, error) {
 			return result, err
 		}
 		if _, err := r.Run(context.Background(), loom, gitx.Opts{Interactive: opts.Interactive},
-			"commit", "-m", subject, "-m", LoomGeneratedTrailer); err != nil {
+			"commit", "-q", "-m", subject, "-m", LoomGeneratedTrailer); err != nil {
 			return result, err
 		}
 		result.Committed = true

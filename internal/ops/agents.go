@@ -24,6 +24,7 @@ type AgentAddOptions struct {
 	Missing     string
 	Interactive bool
 	Confirm     func([]string) (bool, error)
+	MCP         MCPOptions
 	URLPolicy   urlnorm.Policy
 }
 
@@ -90,15 +91,24 @@ func AddAgent(r gitx.Runner, opts AgentAddOptions) (AgentAddResult, error) {
 	if err := ensureClones(r, root, names, opts.Missing, opts.Interactive, opts.Confirm, opts.URLPolicy); err != nil {
 		return AgentAddResult{}, err
 	}
+	manifest, err := readLoom(filepath.Join(root, "loom"), opts.URLPolicy)
+	if err != nil {
+		return AgentAddResult{}, err
+	}
+	agents := []mcpAgent{{Name: opts.Name, Mode: mode, Repos: names}}
+	mcpPlan, mcpWarnings, err := buildMCPPlan(root, &st, manifest, agents, opts.MCP)
+	if err != nil {
+		return AgentAddResult{}, err
+	}
 
 	m := materialize.New(root, filepath.Join(root, "loom"), r)
 	var entries []materialize.Entry
 	var planWarnings []materialize.Warning
 	if mode == "project" {
-		entries, planWarnings, err = m.Plan(d, "project", ".", knowledge)
+		entries, planWarnings, err = m.PlanWithMCP(d, "project", ".", knowledge, mcpPlan.selection(agents[0], "", opts.MCP))
 	} else {
 		for _, name := range names {
-			planned, plannedWarnings, err := m.Plan(d, "repo", "repos/"+name, knowledge)
+			planned, plannedWarnings, err := m.PlanWithMCP(d, "repo", "repos/"+name, knowledge, mcpPlan.selection(agents[0], name, opts.MCP))
 			if err != nil {
 				return AgentAddResult{}, err
 			}
@@ -109,10 +119,16 @@ func AddAgent(r gitx.Runner, opts AgentAddOptions) (AgentAddResult, error) {
 	if err != nil {
 		return AgentAddResult{}, err
 	}
+	planWarnings = append(mcpWarnings, planWarnings...)
 
 	st.Agents[opts.Name] = format.AgentState{Mode: mode, Repos: repos}
 	warnings, applyErr := m.Apply(opts.Name, entries, &st)
 	warnings = append(planWarnings, warnings...)
+	if applyErr == nil {
+		undoWarnings, undoErr := m.UndoMCP(opts.Name, mcpKeepTargets(entries), &st)
+		warnings = append(warnings, undoWarnings...)
+		applyErr = undoErr
+	}
 	saveErr := saveState(root, st)
 	if applyErr != nil {
 		return AgentAddResult{Name: opts.Name, Mode: mode, Repos: names, Warnings: warnings}, applyErr

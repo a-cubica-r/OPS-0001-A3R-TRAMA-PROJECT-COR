@@ -17,6 +17,7 @@ import (
 type LoomPullOptions struct {
 	Root        string
 	Interactive bool
+	MCP         MCPOptions
 	URLPolicy   urlnorm.Policy
 }
 
@@ -108,6 +109,7 @@ func PullLoom(r gitx.Runner, opts LoomPullOptions) (LoomPullResult, error) {
 	linked, err := LinkProject(r, ProjectLinkOptions{
 		Root:                 root,
 		Missing:              MissingAbort,
+		MCP:                  opts.MCP,
 		URLPolicy:            opts.URLPolicy,
 		SkipMissing:          true,
 		TolerateMissingRepos: true,

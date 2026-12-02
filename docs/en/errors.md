@@ -99,3 +99,11 @@ Common fixes:
 - `W_STRATEGY_FALLBACK` — see the command help and the message parameters.
 - `W_TARGET_EXISTS` — see the command help and the message parameters.
 - `W_TARGET_TRACKED` — see the command help and the message parameters.
+
+- `E_MCP_UNKNOWN` - `mcp :enable` or `mcp :disable` names a server that does not exist.
+- `W_MCP_EXE_MISSING` - (doctor) the local server command is not in `PATH`.
+- `W_MCP_INVALID` - a canonical MCP definition was skipped; see `name` and `reason`.
+- `W_MCP_REPO_REFERENCED` - `repo :remove` removed a repository an MCP definition still names.
+- `W_MCP_UNKNOWN_REPO` - an MCP definition names a repository that is not in the manifest.
+- `W_MCP_UNTRUSTED` - a local server was not materialized until the member trusts it.
+- `W_MCP_VAR_MISSING` - (doctor) a referenced variable is not defined; the value is never read.

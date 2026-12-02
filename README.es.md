@@ -55,6 +55,7 @@ trama agent :add --mode project claude
 - [Primeros pasos](docs/es/getting-started.md)
 - [Conceptos](docs/es/concepts.md)
 - [Comandos](docs/es/commands.md)
+- [Servidores MCP](docs/es/mcp.md)
 - [Salida JSON](docs/es/json.md)
 - [Errores y avisos](docs/es/errors.md)
 - [Importar una instancia v0.0.0](docs/es/import-and-migration.md)

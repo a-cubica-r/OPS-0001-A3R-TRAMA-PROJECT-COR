@@ -104,6 +104,11 @@ var Commands = map[string]map[string]ActionSpec{
 			"dry-run": boolean(),
 		}},
 	},
+	"mcp": {
+		"list":    {Arg: ArgNone},
+		"disable": {Arg: ArgRequired},
+		"enable":  {Arg: ArgRequired},
+	},
 	"config": {
 		"lang": {Arg: ArgOptional},
 	},

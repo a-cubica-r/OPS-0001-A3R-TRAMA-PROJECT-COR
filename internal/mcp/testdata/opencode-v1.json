@@ -1,0 +1,1 @@
+{"db":{"command":["npx","-y","server"],"environment":{"DB_HOST":"{env:DB_HOST}"},"oauth":{"clientId":"{env:OAUTH_CLIENT_ID}","clientSecret":"{env:OAUTH_CLIENT_SECRET}","scope":"read write"},"type":"local"},"remote":{"headers":{"Authorization":"{env:TOKEN}"},"type":"remote","url":"https://${USER}:${PASS}@example.com/mcp"}}

@@ -57,6 +57,14 @@ Los ejemplos indican el shell: **PowerShell** o **bash**.
   `--from repo|path`, `--as knowledge|documents|tools`, `--clean ask|yes|no`,
   `--dry-run`.
 
+## mcp
+
+- `mcp :list` — servidores del equipo, repos, comando o URL, referencias,
+  confianza, opt-out personal y los agentes que recibe cada uno.
+- `mcp :disable <nombre>` — lo oculta en esta máquina y re-materializa.
+- `mcp :enable <nombre>` — lo vuelve a mostrar; un servidor local pide
+  confianza primero.
+
 ## config
 
 - `config :lang [<código>]` — muestra o fija el idioma de la interfaz.
