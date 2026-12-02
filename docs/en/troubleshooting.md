@@ -19,8 +19,16 @@
   (`W_TARGET_TRACKED`/`W_TARGET_EXISTS`); a locally edited copy is kept
   (`W_LOCAL_EDIT`). Check `project :doctor`.
 - **MCP variable missing**: `project :doctor` lists `W_MCP_VAR_MISSING` without
-  reading the value. On Windows a new user variable only reaches processes
-  started afterwards: reopen the agent or the app.
+  reading the value. On Windows, after creating or changing a user variable,
+  reopen the agent; in OpenCode 2.x, stop its background service or restart the
+  computer (in the real validation, OpenCode did not see the variable until the
+  machine was restarted).
+- **Special characters in a variable**: values containing `$`, `{`, `}` or `%`
+  have not been ruled out as failing in OpenCode's `{env:}` substitution. Use
+  alphanumeric passwords for the variables a `{env:NAME}` reference expands.
+- **The agent can read the environment**: when an MCP failed, OpenCode used
+  `psql` with the database password from its own environment. Prefer
+  `permission bash: ask` and a read-only database user per MCP.
 - **`npx` MCP does not start on Windows**: the Claude driver wraps commands that
   resolve to `.cmd`/`.bat` as `cmd /c`; the OpenCode driver does not (2.4.x
   launches `npx` directly). The canonical file never contains the wrapper.

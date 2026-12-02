@@ -284,7 +284,7 @@ var es = map[string]string{
 	"cli.project.doctor.mcp_unknown_repo":  "{name}: nombra un repositorio que no está en el manifest ({repo})",
 	"cli.project.doctor.mcp_var_missing":   "{name}: la variable {var} no está definida",
 	"cli.project.doctor.mcp_exe_missing":   "{name}: el ejecutable {command} no está en PATH",
-	"cli.project.doctor.mcp_restart":       "en Windows, reabre los agentes que ya estaban abiertos antes de crear una variable",
+	"cli.project.doctor.mcp_restart":       "en Windows, tras crear o cambiar una variable, reabre el agente; en OpenCode 2.x, detén su servicio en segundo plano o reinicia el equipo",
 	"cli.project.doctor.ok":                "doctor: sin hallazgos",
 	"cli.project.doctor.agents":            "agente",
 	"cli.project.doctor.version_header":    "versión",

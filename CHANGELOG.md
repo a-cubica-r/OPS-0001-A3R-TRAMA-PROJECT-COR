@@ -16,7 +16,9 @@ them, without secrets in the loom and without Trama ever running a server.
   and URL credentials, and `W_MCP_INVALID`/`W_MCP_UNKNOWN_REPO`.
 - Translation to Claude `.mcp.json` (with the Windows `cmd /c` wrapper for
   `.cmd`/`.bat` commands) and to the generated OpenCode `opencode.json`
-  (`{env:NAME}`, V2 `mcp.servers`, V1 only for a detected 1.x).
+  (`{env:NAME}`, V2 `mcp.servers`, V1 only for a detected 1.x). V2 writes
+  `disabled` and `oauth.client_id`/`client_secret`; V1 writes `enabled` and keeps
+  the original oauth names.
 - Per-repo selection, personal `mcp :list`/`:disable`/`:enable`, and trust for
   local servers stored by hash of `type + command + args` in `.trama/state.json`;
   the prompt states that a local MCP inherits the whole user environment.
@@ -33,13 +35,19 @@ them, without secrets in the loom and without Trama ever running a server.
 ### Fixed
 
 - MCP `claude`/`opencode` overrides are restricted to `timeout` (and `enabled`/
-  `oauth` for OpenCode); `oauth` text values must be `${NAME}` references except
-  `scope`. Trust hashes and the push secret check include the overrides.
+  `disabled`/`oauth` for OpenCode); `oauth` text values must be `${NAME}`
+  references except `scope`. Trust hashes and the push secret check include the
+  overrides.
+- The Windows `project :doctor` reminder now says to reopen the agent after
+  creating or changing a variable and, in OpenCode 2.x, to stop its background
+  service or restart the computer.
 
 ### Changed
 
 - New English and Spanish `mcp.md`, and updated commands, JSON, errors, security
-  and troubleshooting documentation.
+  and troubleshooting documentation, including the OpenCode service, the agent
+  reading the environment, `permission bash: ask`, read-only database users and
+  alphanumeric passwords for `{env:}`.
 
 ## [1.0.1] - 2026-12-01
 

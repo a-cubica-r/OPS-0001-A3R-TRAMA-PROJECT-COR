@@ -38,13 +38,13 @@ A remote server replaces `command`, `args` and `env` with `url` and optional
 - `repos`: repository names from `loom.json`, or `["*"]` (default). A name that
   is not in the manifest produces `W_MCP_UNKNOWN_REPO`.
 - `claude` / `opencode`: per-agent overrides, never free-form. `claude` accepts
-  only `timeout`; `opencode` accepts only `timeout`, `enabled` and `oauth`.
-  `oauth` is `false`, `{}` or an object whose string values are all `${NAME}`
-  references, except `scope`, which may be literal. Any other key or value —
-  including `command`, `args`, `env`, `environment`, `url`, `headers` and
-  `type` — makes the definition invalid (`W_MCP_INVALID`), so an override can
-  never change the command that is trusted, its arguments, its environment or
-  its URL.
+  only `timeout`; `opencode` accepts only `timeout`, `enabled`/`disabled` and
+  `oauth`. Use `enabled` or `disabled`, never both. `oauth` is `false`, `{}` or
+  an object whose string values are all `${NAME}` references, except `scope`,
+  which may be literal. Any other key or value — including `command`, `args`,
+  `env`, `environment`, `url`, `headers` and `type` — makes the definition
+  invalid (`W_MCP_INVALID`), so an override can never change the command that is
+  trusted, its arguments, its environment or its URL.
 - **References only** in `env`, `headers` and URL credentials: exactly
   `${NAME}`, with `NAME` matching `[A-Z_][A-Z0-9_]*`. A literal value, a default
   such as `${NAME:-x}`, unknown fields or a newer `format` make the definition
@@ -60,6 +60,14 @@ A remote server replaces `command`, `args` and `env` with `url` and optional
 | Remote | `type: "http"`, `url`, `headers` | `type: "remote"`, `url`, `headers` |
 | Reference | `${NAME}` | `{env:NAME}` |
 | Schema | — | V2 (`mcp.servers.<name>`) for 2.x and unknown; V1 only for a detected 1.x |
+| Enable/disable | — | V2 uses `disabled`; V1 uses `enabled` |
+| OAuth keys | — | V2 uses `client_id`/`client_secret`; V1 keeps `clientId`/`clientSecret` |
+
+OpenCode 2.x writes `disabled` (`enabled: false` becomes `disabled: true`); V1
+writes `enabled` (`disabled: true` becomes `enabled: false`). In V2, the `oauth`
+keys `clientId` and `clientSecret` become `client_id` and `client_secret`; V1
+keeps the original names. The remaining `oauth` keys and `scope` are unchanged,
+and references stay `{env:NAME}` in both layouts.
 
 On Windows the Claude driver wraps a local command that resolves to `.cmd` or
 `.bat` as `command: "cmd"`, `args: ["/c", ...]`; it resolves with `PATHEXT`
@@ -117,8 +125,10 @@ file.
 
 Define the values in your own environment. `project :doctor` reports each
 referenced variable as defined or missing (presence only) and whether the local
-executable is in `PATH`. On Windows, reopen an agent that was already running
-before you created a variable.
+executable is in `PATH`. On Windows, after creating or changing a variable,
+reopen the agent; in OpenCode 2.x, stop its background service or restart the
+computer (in the real validation, OpenCode did not see the variable until the
+machine was restarted).
 
 ## Security
 
@@ -130,6 +140,14 @@ before you created a variable.
 - A local MCP process inherits the whole user environment, so any local server
   of any project can read the secrets of the others. The trust prompt says so;
   see [security.md](security.md).
+- The **agent itself** can also read the user variables. In the real validation,
+  when the MCP failed, OpenCode used `psql` with the database password taken from
+  its environment. Treat the agent's shell as having the same access as the
+  member: prefer `permission bash: ask` for the repository and a **read-only**
+  database user for each MCP.
+- Values containing `$`, `{`, `}` or `%` have not been ruled out as failing in
+  OpenCode's `{env:}` substitution. Use alphanumeric passwords (and avoid those
+  characters) for the variables a `{env:NAME}` reference expands.
 
 See [commands.md](commands.md) for the full CLI and [troubleshooting.md](troubleshooting.md)
 for Windows, `cmd /c` and remote headers.

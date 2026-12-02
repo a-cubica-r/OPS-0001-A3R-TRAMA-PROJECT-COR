@@ -164,12 +164,19 @@ func allowedOverride(agent, key string) bool {
 	case "claude":
 		return key == "timeout"
 	case "opencode":
-		return key == "timeout" || key == "enabled" || key == "oauth"
+		return key == "timeout" || key == "enabled" || key == "disabled" || key == "oauth"
 	}
 	return false
 }
 
 func validateOverrides(agent string, values map[string]json.RawMessage) error {
+	if agent == "opencode" {
+		_, hasEnabled := values["enabled"]
+		_, hasDisabled := values["disabled"]
+		if hasEnabled && hasDisabled {
+			return errors.New("opencode overrides cannot use enabled and disabled together")
+		}
+	}
 	for key, raw := range values {
 		if key == "" || hasControl(key) {
 			return errors.New("invalid agent override key")
@@ -182,7 +189,7 @@ func validateOverrides(agent string, values map[string]json.RawMessage) error {
 			if err := validateTimeout(raw); err != nil {
 				return err
 			}
-		case "enabled":
+		case "enabled", "disabled":
 			if err := validateBool(raw); err != nil {
 				return fmt.Errorf("override %q must be a boolean", key)
 			}

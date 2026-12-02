@@ -17,7 +17,8 @@ func goldenDefinitions() []Definition {
 		Env:     map[string]string{"DB_HOST": "${DB_HOST}"},
 		Repos:   []string{"*"},
 		OpenCode: map[string]json.RawMessage{
-			"oauth": json.RawMessage(`{"clientId":"${OAUTH_CLIENT_ID}","clientSecret":"${OAUTH_CLIENT_SECRET}","scope":"read write"}`),
+			"enabled": json.RawMessage(`false`),
+			"oauth":   json.RawMessage(`{"clientId":"${OAUTH_CLIENT_ID}","clientSecret":"${OAUTH_CLIENT_SECRET}","scope":"read write"}`),
 		},
 	}, {
 		Name:    "remote",

@@ -38,13 +38,13 @@ opcionales.
 - `repos`: nombres del `loom.json`, o `["*"]` (por defecto). Un nombre que no
   está en el manifest produce `W_MCP_UNKNOWN_REPO`.
 - `claude` / `opencode`: overrides por agente, nunca de forma libre. `claude`
-  acepta solo `timeout`; `opencode` acepta solo `timeout`, `enabled` y `oauth`.
-  `oauth` es `false`, `{}` o un objeto cuyos valores de texto son todos
-  referencias `${NOMBRE}`, excepto `scope`, que puede ser literal. Cualquier
-  otra clave o valor —incluidos `command`, `args`, `env`, `environment`, `url`,
-  `headers` y `type`— deja la definición inválida (`W_MCP_INVALID`), así que un
-  override nunca puede cambiar el comando en el que se confía, sus argumentos,
-  su entorno ni su URL.
+  acepta solo `timeout`; `opencode` acepta solo `timeout`, `enabled`/`disabled` y
+  `oauth`. Usa `enabled` o `disabled`, nunca ambos. `oauth` es `false`, `{}` o un
+  objeto cuyos valores de texto son todos referencias `${NOMBRE}`, excepto
+  `scope`, que puede ser literal. Cualquier otra clave o valor —incluidos
+  `command`, `args`, `env`, `environment`, `url`, `headers` y `type`— deja la
+  definición inválida (`W_MCP_INVALID`), así que un override nunca puede cambiar
+  el comando en el que se confía, sus argumentos, su entorno ni su URL.
 - **Solo referencias** en `env`, `headers` y credenciales de la URL: exactamente
   `${NOMBRE}`, con `NOMBRE` en `[A-Z_][A-Z0-9_]*`. Un valor literal, un default
   como `${NOMBRE:-x}`, campos desconocidos o un `format` más nuevo hacen la
@@ -60,6 +60,14 @@ opcionales.
 | Remoto | `type: "http"`, `url`, `headers` | `type: "remote"`, `url`, `headers` |
 | Referencia | `${NOMBRE}` | `{env:NOMBRE}` |
 | Esquema | — | V2 (`mcp.servers.<nombre>`) para 2.x y desconocida; V1 solo para una 1.x detectada |
+| Activar/desactivar | — | V2 usa `disabled`; V1 usa `enabled` |
+| Claves de OAuth | — | V2 usa `client_id`/`client_secret`; V1 conserva `clientId`/`clientSecret` |
+
+OpenCode 2.x escribe `disabled` (`enabled: false` pasa a `disabled: true`); V1
+escribe `enabled` (`disabled: true` pasa a `enabled: false`). En V2, las claves
+`clientId` y `clientSecret` de `oauth` pasan a `client_id` y `client_secret`; V1
+conserva los nombres originales. El resto de claves de `oauth` y `scope` no
+cambian, y las referencias siguen siendo `{env:NOMBRE}` en ambos layouts.
 
 En Windows el driver de Claude envuelve como `command: "cmd"`,
 `args: ["/c", ...]` un comando local que resuelve a `.cmd` o `.bat`; resuelve con
@@ -118,8 +126,9 @@ canónico.
 
 Define los valores en tu propio entorno. `project :doctor` informa cada variable
 referenciada como definida o faltante (solo presencia) y si el ejecutable local
-está en `PATH`. En Windows, reabre un agente que ya estaba abierto antes de crear
-una variable.
+está en `PATH`. En Windows, tras crear o cambiar una variable, reabre el agente;
+en OpenCode 2.x, detén su servicio en segundo plano o reinicia el equipo (en la
+validación real, OpenCode no vio la variable hasta reiniciar).
 
 ## Seguridad
 
@@ -131,6 +140,14 @@ una variable.
 - Un proceso MCP local hereda todo el entorno del usuario, así que cualquier
   servidor local de cualquier proyecto puede leer los secretos de los demás. La
   pregunta de confianza lo dice; consulta [security.md](security.md).
+- El **propio agente** también puede leer las variables del usuario. En la
+  validación real, cuando el MCP falló, OpenCode usó `psql` con la contraseña de
+  la base tomada de su entorno. Trata la shell del agente como si tuviera el mismo
+  acceso que el miembro: prefiere `permission bash: ask` en el repositorio y un
+  usuario de base de datos de **solo lectura** para cada MCP.
+- No se ha descartado que los valores con `$`, `{`, `}` o `%` fallen en la
+  sustitución `{env:}` de OpenCode. Usa contraseñas alfanuméricas (y evita esos
+  caracteres) en las variables que expande una referencia `{env:NOMBRE}`.
 
 Consulta [commands.md](commands.md) para la CLI completa y
 [troubleshooting.md](troubleshooting.md) para Windows, `cmd /c` y headers

@@ -134,6 +134,8 @@ func TestParseInvalid(t *testing.T) {
 		"oauth literal":        `{"format":1,"type":"local","command":"npx","opencode":{"oauth":{"clientSecret":"secret"}}}`,
 		"oauth non-string":     `{"format":1,"type":"local","command":"npx","opencode":{"oauth":{"clientSecret":1}}}`,
 		"oauth bad scope":      `{"format":1,"type":"local","command":"npx","opencode":{"oauth":{"scope":1}}}`,
+		"enabled and disabled": `{"format":1,"type":"local","command":"npx","opencode":{"enabled":true,"disabled":false}}`,
+		"disabled string":      `{"format":1,"type":"local","command":"npx","opencode":{"disabled":"no"}}`,
 		"timeout negative":     `{"format":1,"type":"local","command":"npx","claude":{"timeout":-1}}`,
 		"timeout string":       `{"format":1,"type":"local","command":"npx","claude":{"timeout":"10"}}`,
 		"enabled string":       `{"format":1,"type":"local","command":"npx","opencode":{"enabled":"yes"}}`,
@@ -310,12 +312,74 @@ func TestRenderOpenCodeLayouts(t *testing.T) {
 	}
 }
 
+func TestRenderOpenCodeEnabledDisabled(t *testing.T) {
+	makeDef := func(key, value string) Definition {
+		return Definition{
+			Name: "db", Format: 1, Type: TypeLocal, Command: "npx", Repos: []string{"*"},
+			OpenCode: map[string]json.RawMessage{key: json.RawMessage(value)},
+		}
+	}
+	cases := []struct {
+		name  string
+		major int
+		def   Definition
+		want  string
+		not   string
+	}{
+		{"v2 enabled false", 2, makeDef("enabled", "false"), `"disabled":true`, `"enabled"`},
+		{"v2 enabled true", 2, makeDef("enabled", "true"), `"disabled":false`, `"enabled"`},
+		{"v2 disabled true", 2, makeDef("disabled", "true"), `"disabled":true`, `"enabled"`},
+		{"v1 disabled true", 1, makeDef("disabled", "true"), `"enabled":false`, `"disabled"`},
+		{"v1 disabled false", 1, makeDef("disabled", "false"), `"enabled":true`, `"disabled"`},
+		{"v1 enabled false", 1, makeDef("enabled", "false"), `"enabled":false`, `"disabled"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := RenderOpenCode([]Definition{tc.def}, Options{OpenCodeMajor: tc.major})
+			if err != nil {
+				t.Fatalf("RenderOpenCode: %v", err)
+			}
+			if !strings.Contains(string(data), tc.want) {
+				t.Errorf("missing %s in %s", tc.want, data)
+			}
+			if strings.Contains(string(data), tc.not) {
+				t.Errorf("unexpected %s in %s", tc.not, data)
+			}
+		})
+	}
+}
+
+func TestRenderOpenCodeOAuthKeys(t *testing.T) {
+	def := Definition{
+		Name: "db", Format: 1, Type: TypeLocal, Command: "npx", Repos: []string{"*"},
+		OpenCode: map[string]json.RawMessage{
+			"oauth": json.RawMessage(`{"clientId":"${OAUTH_CLIENT_ID}","clientSecret":"${OAUTH_CLIENT_SECRET}","scope":"read"}`),
+		},
+	}
+	v2, err := RenderOpenCode([]Definition{def}, Options{OpenCodeMajor: 2})
+	if err != nil {
+		t.Fatalf("V2: %v", err)
+	}
+	if !strings.Contains(string(v2), `"client_id":"{env:OAUTH_CLIENT_ID}"`) ||
+		!strings.Contains(string(v2), `"client_secret":"{env:OAUTH_CLIENT_SECRET}"`) {
+		t.Errorf("V2 oauth keys = %s", v2)
+	}
+	v1, err := RenderOpenCode([]Definition{def}, Options{OpenCodeMajor: 1})
+	if err != nil {
+		t.Fatalf("V1: %v", err)
+	}
+	if !strings.Contains(string(v1), `"clientId":"{env:OAUTH_CLIENT_ID}"`) ||
+		!strings.Contains(string(v1), `"clientSecret":"{env:OAUTH_CLIENT_SECRET}"`) {
+		t.Errorf("V1 oauth keys = %s", v1)
+	}
+}
+
 func TestRenderAppliesSafeOverrides(t *testing.T) {
 	def := Definition{
 		Name: "db", Format: 1, Type: TypeLocal, Command: "npx", Repos: []string{"*"},
 		Claude: map[string]json.RawMessage{"timeout": json.RawMessage(`30`)},
 		OpenCode: map[string]json.RawMessage{
-			"enabled": json.RawMessage(`true`),
+			"enabled": json.RawMessage(`false`),
 			"oauth":   json.RawMessage(`{"clientSecret":"${OAUTH_CLIENT_SECRET}","scope":"read"}`),
 		},
 	}
@@ -330,7 +394,7 @@ func TestRenderAppliesSafeOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderOpenCode: %v", err)
 	}
-	if !strings.Contains(string(open), `"enabled":true`) || !strings.Contains(string(open), `"clientSecret":"{env:OAUTH_CLIENT_SECRET}"`) {
+	if !strings.Contains(string(open), `"disabled":true`) || !strings.Contains(string(open), `"client_secret":"{env:OAUTH_CLIENT_SECRET}"`) {
 		t.Errorf("opencode overrides not applied: %s", open)
 	}
 }

@@ -22,6 +22,15 @@ Trama es conservadora con las escrituras y la ejecución.
   **todas** las variables de entorno del miembro, y todo lo que devuelve llega al
   proveedor del modelo; la pregunta lo dice. Un servidor remoto no ejecuta nada
   localmente.
+- El **propio agente** también puede leer el entorno del usuario. En la
+  validación real, cuando un MCP falló, OpenCode usó `psql` con la contraseña de
+  la base tomada de su entorno. Prefiere `permission bash: ask` en el repositorio
+  y un usuario de base de datos de **solo lectura** para cada MCP.
+- No se ha descartado que los valores con `$`, `{`, `}` o `%` fallen en la
+  sustitución `{env:}` de OpenCode; usa contraseñas alfanuméricas en las
+  variables que expande `{env:NOMBRE}`.
+- En Windows, tras crear o cambiar una variable, reabre el agente; en OpenCode
+  2.x, detén su servicio en segundo plano o reinicia el equipo.
 - `tools/` es dato: Trama nunca ejecuta nada de ahí.
 - Las únicas operaciones de red son `clone`, `fetch`, `ls-remote` y `push` de
   git, y las descargas HTTPS de los instaladores verificadas con SHA-256.

@@ -19,8 +19,15 @@
   versionado o ajeno (`W_TARGET_TRACKED`/`W_TARGET_EXISTS`); una copia editada
   se conserva (`W_LOCAL_EDIT`). Revisa `project :doctor`.
 - **Falta una variable de un MCP**: `project :doctor` lista `W_MCP_VAR_MISSING`
-  sin leer el valor. En Windows una variable de usuario nueva solo llega a los
-  procesos lanzados después: reabre el agente o la app.
+  sin leer el valor. En Windows, tras crear o cambiar una variable de usuario,
+  reabre el agente; en OpenCode 2.x, detén su servicio en segundo plano o reinicia
+  el equipo (en la validación real, OpenCode no vio la variable hasta reiniciar).
+- **Caracteres especiales en una variable**: no se ha descartado que los valores
+  con `$`, `{`, `}` o `%` fallen en la sustitución `{env:}` de OpenCode. Usa
+  contraseñas alfanuméricas en las variables que expande `{env:NOMBRE}`.
+- **El agente puede leer el entorno**: cuando un MCP falló, OpenCode usó `psql`
+  con la contraseña de la base tomada de su propio entorno. Prefiere
+  `permission bash: ask` y un usuario de base de datos de solo lectura por MCP.
 - **Un MCP con `npx` no arranca en Windows**: el driver de Claude envuelve como
   `cmd /c` los comandos que resuelven a `.cmd`/`.bat`; el de OpenCode no (2.4.x
   lanza `npx` directo). El archivo canónico nunca lleva el envoltorio.

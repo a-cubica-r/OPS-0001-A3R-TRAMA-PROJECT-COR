@@ -21,6 +21,15 @@ Trama is conservative about writes and execution.
   machine, it shows the command and asks for trust. A local MCP process inherits
   **every** environment variable of the member, and everything it returns reaches
   the model provider; the prompt says so. A remote server runs nothing locally.
+- The **agent itself** can also read the user environment. In the real
+  validation, when an MCP failed, OpenCode used `psql` with the database password
+  from its environment. Prefer `permission bash: ask` in the repository and a
+  **read-only** database user for each MCP.
+- Values with `$`, `{`, `}` or `%` have not been ruled out as failing in
+  OpenCode's `{env:}` substitution; use alphanumeric passwords for the variables
+  a `{env:NAME}` reference expands.
+- On Windows, after creating or changing a variable, reopen the agent; in
+  OpenCode 2.x, stop its background service or restart the computer.
 - `tools/` is data: Trama never runs anything from it.
 - The only network operations are git `clone`, `fetch`, `ls-remote` and `push`,
   and the installers' HTTPS downloads verified with SHA-256.

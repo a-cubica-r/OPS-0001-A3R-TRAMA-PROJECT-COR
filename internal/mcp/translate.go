@@ -108,8 +108,11 @@ func RenderOpenCode(defs []Definition, opt Options) (json.RawMessage, error) {
 		if err := overlay(entry, d.OpenCode, "opencode"); err != nil {
 			return nil, err
 		}
+		if err := applyOpenCodeEnabled(entry, opt.OpenCodeMajor); err != nil {
+			return nil, err
+		}
 		if oauth, ok := entry["oauth"]; ok {
-			entry["oauth"] = openCodeOAuth(oauth)
+			entry["oauth"] = openCodeOAuth(oauth, opt.OpenCodeMajor)
 		}
 		servers[d.Name] = entry
 	}
@@ -151,22 +154,59 @@ func toOpenCodeRef(value string) string {
 }
 
 // openCodeOAuth translates the references of an oauth object to OpenCode
-// syntax. scope is kept literal and false/{} stay unchanged.
-func openCodeOAuth(value any) any {
+// syntax. V2 also uses snake_case; scope is kept literal and false/{} stay
+// unchanged.
+func openCodeOAuth(value any, major int) any {
 	object, ok := value.(map[string]any)
 	if !ok {
 		return value
 	}
 	converted := make(map[string]any, len(object))
 	for key, item := range object {
+		outKey := key
+		if major != 1 {
+			switch key {
+			case "clientId":
+				outKey = "client_id"
+			case "clientSecret":
+				outKey = "client_secret"
+			}
+		}
 		if key != "scope" {
 			if text, ok := item.(string); ok {
 				item = toOpenCodeRef(text)
 			}
 		}
-		converted[key] = item
+		converted[outKey] = item
 	}
 	return converted
+}
+
+// applyOpenCodeEnabled maps the canonical enabled/disabled pair to the layout:
+// V2 uses disabled and V1 uses enabled.
+func applyOpenCodeEnabled(entry map[string]any, major int) error {
+	enabled, hasEnabled := entry["enabled"]
+	disabled, hasDisabled := entry["disabled"]
+	if hasEnabled && hasDisabled {
+		return fmt.Errorf("opencode overrides cannot use enabled and disabled together")
+	}
+	switch {
+	case major != 1 && hasEnabled:
+		value, ok := enabled.(bool)
+		if !ok {
+			return fmt.Errorf("override %q must be a boolean", "enabled")
+		}
+		entry["disabled"] = !value
+		delete(entry, "enabled")
+	case major == 1 && hasDisabled:
+		value, ok := disabled.(bool)
+		if !ok {
+			return fmt.Errorf("override %q must be a boolean", "disabled")
+		}
+		entry["enabled"] = !value
+		delete(entry, "disabled")
+	}
+	return nil
 }
 
 // needsWrapper reports whether Claude needs cmd /c for this command on Windows.
