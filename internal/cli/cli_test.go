@@ -12,21 +12,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
 // skipShort skips the heaviest end-to-end tests when -short is used. Windows
@@ -1011,7 +1011,7 @@ func TestProjectAgentFlow(t *testing.T) {
 			i18n.T("en", "cli.project.status.edited", nil),
 			i18n.T("en", "cli.project.status.broken", nil),
 		},
-		{"claude", "2", "0", "0", "0"},
+		{"claude", "3", "0", "0", "0"},
 	})
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("status = %q/%q/%d, want %q//0", out, errOut, code, want)
@@ -1107,6 +1107,14 @@ func TestProjectDoctor(t *testing.T) {
 				i18n.T("en", "cli.project.doctor.status", nil),
 			},
 			{"claude", "2.1.268", i18n.T("en", "cli.version.ok", nil)},
+		}) +
+		tableText([][]string{
+			{
+				i18n.T("en", "cli.project.doctor.builtin", nil),
+				i18n.T("en", "cli.project.doctor.builtin_version", nil),
+				i18n.T("en", "cli.project.doctor.builtin_state", nil),
+			},
+			{"cmd-trama-normalize", "1.2.1", i18n.T("en", "cli.project.doctor.builtin_active", nil)},
 		}) +
 		line(i18n.T("en", "cli.project.doctor.ok", nil))
 
@@ -1517,7 +1525,7 @@ func TestConfigLoadIgnored(t *testing.T) {
 	}
 }
 
-const modulePath = "github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR"
+const modulePath = "github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR"
 
 func TestRunBinary(t *testing.T) {
 	t.Setenv("TRAMA_LANG", "")

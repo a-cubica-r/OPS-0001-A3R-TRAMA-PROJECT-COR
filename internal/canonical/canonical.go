@@ -16,6 +16,8 @@ type Document struct {
 	Name        string
 	Description string
 	Body        string
+	Source      string
+	Version     string
 	Claude      map[string]string
 	OpenCode    map[string]string
 }
@@ -100,6 +102,12 @@ func Parse(data []byte) (Document, error) {
 			current = nil
 		case "description":
 			doc.Description = value
+			current = nil
+		case "source":
+			doc.Source = value
+			current = nil
+		case "version":
+			doc.Version = value
 			current = nil
 		case "claude":
 			if value != "" {

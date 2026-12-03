@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
 // newAgentProject creates a project with two git repo clones, a skill and both
@@ -89,8 +89,8 @@ func TestAddAgentRepoAll(t *testing.T) {
 			content++
 		}
 	}
-	if content != 4 {
-		t.Errorf("content entries = %d, want 4 (plus mkdir bookkeeping)", content)
+	if content != 6 {
+		t.Errorf("content entries = %d, want 6 (plus mkdir bookkeeping)", content)
 	}
 	if len(st.ExcludeBlocks) != 2 {
 		t.Errorf("exclude blocks = %+v", st.ExcludeBlocks)

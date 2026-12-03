@@ -4,6 +4,42 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-02
+
+Organization move, import ledger, embedded normalization command and join/relocate fixes.
+
+### Added
+
+- Import ledger `knowledge/main/context/imported/ledger.json` (`format: 1`):
+  `knowledge :import` records every written file (path, source, from, kind,
+  sha256, date, Trama version, status) and replaces an earlier entry for the same
+  path. `knowledge :imports` lists pending entries (`--all` includes settled) with
+  whether the file is unchanged, changed or missing; `knowledge :settle "<path>"`
+  (or `--all`) marks entries settled without deleting anything.
+- Embedded `cmd-trama-normalize`, materialized for every active agent with the
+  normal state/hash rules. It tells the agent to normalize only ledger-pending and
+  `context/imported/` material, append or create files, never rewrite unrelated
+  content and never run `loom :push`.
+- `project :builtins` lists the embedded commands with their version and whether
+  they are disabled or overridden; `--disable`/`--enable` store a personal opt-out
+  and re-materialize. A loom file with the same name wins and `project :doctor`
+  reports `builtin.overridden`.
+- `loom :relocate --from "<old-url>"` when the loom origin is already the new URL
+  (for example after `project :join` with the new URL) while the pointers still
+  have the old one.
+- `project :join` announces the destination path before cloning repositories and
+  returns it as `destination` in `--json`; `--dir` is documented as the parent
+  folder and the project is created at `<dir>/<name from loom.json>`.
+- Brand assets: the logos and generator live in `loom/documents/brand/`; the two
+  SVGs are copied to `docs/assets/` and shown above both README titles.
+
+### Changed
+
+- Module path, installers, download bases, workflows, README, docs and context
+  move to `github.com/trama-project/...` and `https://github.com/trama-project/...`.
+- The embedded command uses `source: builtin` and `version` in its canonical
+  frontmatter; the canonical parser accepts those scalars.
+
 ## [1.2.0] - 2026-12-02
 
 Pending items, relocation, adapter permissions and a stable versioning convention.

@@ -47,6 +47,7 @@ Soluciones habituales:
 - `E_GUARD_PATH` — consulta la ayuda del comando y los parámetros del mensaje.
 - `E_IMPORT_EXISTS` — consulta la ayuda del comando y los parámetros del mensaje.
 - `E_IMPORT_SOURCE` — consulta la ayuda del comando y los parámetros del mensaje.
+- `E_IMPORT_UNKNOWN` — `knowledge :settle` nombra una ruta que no está en el registro de importaciones (`{path}`).
 - `E_LOOM_BEHIND` — consulta la ayuda del comando y los parámetros del mensaje.
 - `E_LOOM_DIRTY` — consulta la ayuda del comando y los parámetros del mensaje.
 - `E_LOOM_DIVERGED` — consulta la ayuda del comando y los parámetros del mensaje.

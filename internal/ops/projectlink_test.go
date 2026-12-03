@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
 func readState(t *testing.T, root string) format.State {
@@ -166,7 +166,7 @@ func TestStatusProject(t *testing.T) {
 	if len(status.Repos) != 2 || !status.Repos[0].Present || !status.Repos[1].Present {
 		t.Errorf("repos = %+v", status.Repos)
 	}
-	if len(status.Agents) != 1 || status.Agents[0].OK != 4 || status.Agents[0].Missing != 0 {
+	if len(status.Agents) != 1 || status.Agents[0].OK != 6 || status.Agents[0].Missing != 0 {
 		t.Errorf("agents = %+v", status.Agents)
 	}
 
@@ -180,7 +180,7 @@ func TestStatusProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Agents[0].Missing != 1 || status.Agents[0].Edited != 1 || status.Agents[0].OK != 2 {
+	if status.Agents[0].Missing != 1 || status.Agents[0].Edited != 1 || status.Agents[0].OK != 4 {
 		t.Errorf("agents after edits = %+v", status.Agents[0])
 	}
 
@@ -195,7 +195,7 @@ func TestStatusProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(status.Agents) != 2 || status.Agents[1].Name != "opencode" ||
-		status.Agents[1].OK != 2 || status.Agents[1].Broken != 2 {
+		status.Agents[1].OK != 4 || status.Agents[1].Broken != 2 {
 		t.Errorf("opencode = %+v", status.Agents)
 	}
 

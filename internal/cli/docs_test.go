@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
 )
 
 func repoRoot(t *testing.T) string {

@@ -13,13 +13,13 @@ recibe un pointer.
 PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1 | iex
 ```
 
 bash:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh
 ```
 
 ## 3. Crea el proyecto
@@ -93,6 +93,9 @@ bash:
 trama project :join --dir "." "<url-del-loom>"
 trama agent :add "claude"
 ```
+
+`--dir` es la carpeta padre: Trama crea `<dir>/<nombre del loom.json>` e imprime
+ese destino antes de clonar los repositorios.
 
 ## 8. Verifica
 

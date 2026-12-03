@@ -8,7 +8,7 @@ package grammar
 import (
 	"strings"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 )
 
 // Globals are the global flags, accepted only before the subject.
@@ -67,18 +67,19 @@ type ActionSpec struct {
 // process working directory.
 var Commands = map[string]map[string]ActionSpec{
 	"project": {
-		"new":     {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"loom-remote": free()}},
-		"join":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("loom", "loom", "repo"), "dir": def(".")}},
-		"link":    {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"missing": choice("ask", "ask", "fetch", "abort")}},
-		"unlink":  {Arg: ArgNone},
-		"status":  {Arg: ArgNone},
-		"doctor":  {Arg: ArgNone},
-		"migrate": {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"dry-run": boolean()}},
+		"new":      {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"loom-remote": free()}},
+		"join":     {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("loom", "loom", "repo"), "dir": def(".")}},
+		"link":     {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"missing": choice("ask", "ask", "fetch", "abort")}},
+		"unlink":   {Arg: ArgNone},
+		"status":   {Arg: ArgNone},
+		"doctor":   {Arg: ArgNone},
+		"migrate":  {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"dry-run": boolean()}},
+		"builtins": {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"disable": free(), "enable": free()}},
 	},
 	"loom": {
 		"pull":     {Arg: ArgNone},
 		"push":     {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"message": free()}},
-		"relocate": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"dry-run": boolean()}},
+		"relocate": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"dry-run": boolean(), "from": free()}},
 	},
 	"repo": {
 		"add":      {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"name": free()}},
@@ -106,6 +107,8 @@ var Commands = map[string]map[string]ActionSpec{
 			"clean":   choice("ask", "ask", "yes", "no"),
 			"dry-run": boolean(),
 		}},
+		"imports": {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"all": boolean()}},
+		"settle":  {Arg: ArgOptional, Modifiers: map[string]ModifierSpec{"all": boolean()}},
 	},
 	"mcp": {
 		"list":    {Arg: ArgNone},

@@ -30,6 +30,38 @@
 `--dry-run` imprime el plan y no escribe. `--clean` solo aplica a repo. La guía
 completa está en `loom/documents/guides/MIGRATING-FROM-V0.md` del loom.
 
+## Normalizar el conocimiento importado
+
+Cada importación registra lo que escribió en
+`knowledge/main/context/imported/ledger.json`. El comando incluido
+`/cmd-trama-normalize` lo usa para distinguir lo importado del resto.
+
+1. Ejecuta la importación:
+
+   ```powershell
+   trama knowledge :import --from repo --clean no api
+   ```
+
+2. Abre tu agente en el repositorio y ejecuta `/cmd-trama-normalize`.
+3. Revisa el informe y las rutas pendientes:
+
+   ```powershell
+   trama knowledge :imports
+   trama knowledge :imports --all
+   ```
+
+4. Publica el loom:
+
+   ```powershell
+   trama loom :push
+   ```
+
+`knowledge :imports` muestra las entradas pendientes con ruta, tipo, origen,
+fecha y si el archivo está sin cambios, cambió o falta. `knowledge :settle
+"<ruta>"` marca una ruta como resuelta; `--all` marca todas las pendientes. El
+comando nunca borra archivos: solo actualiza el registro. `project :builtins
+--disable "cmd-trama-normalize"` oculta el comando incluido en esta máquina.
+
 ## Mover repositorios a otra organización
 
 1. Transfiere los repositorios y el loom en GitHub. GitHub mantiene

@@ -13,7 +13,8 @@ Examples label the shell: **PowerShell** or **bash**.
   trama project :new --loom-remote https://github.com/x/loom demo
   ```
 - `project :join <url>` — join an existing loom. `--from loom|repo` (loom),
-  `--dir <folder>` (`.`).
+  `--dir <parent folder>` (`.`); the project is created at
+  `<parent>/<name from loom.json>`.
   ```powershell
   trama project :join https://github.com/x/loom --dir .
   ```
@@ -22,12 +23,14 @@ Examples label the shell: **PowerShell** or **bash**.
 - `project :status` — offline status of the loom, repos and agents.
 - `project :doctor` — diagnostics, agent versions and findings.
 - `project :migrate` — apply pending format migrations. `--dry-run`.
+- `project :builtins` — list the commands shipped with Trama.
+  `--disable <name>` / `--enable <name>`.
 
 ## loom
 
 - `loom :pull` — fast-forward the loom and re-materialize the agents.
 - `loom :push` — commit and publish the loom. `--message <text>`.
-- `loom :relocate <url>` - change the loom origin and rewrite every repo pointer; resumable. `--dry-run`.
+- `loom :relocate <url>` - change the loom origin and rewrite every repo pointer; resumable. `--dry-run`, `--from <old-url>` when the origin is already the new URL.
 
 ## repo
 
@@ -58,6 +61,10 @@ Examples label the shell: **PowerShell** or **bash**.
 - `knowledge :import <source>` — import existing agent knowledge.
   `--from repo|path`, `--as knowledge|documents|tools`, `--clean ask|yes|no`,
   `--dry-run`.
+- `knowledge :imports` — imported paths pending normalization; `--all` includes
+  settled ones.
+- `knowledge :settle <path>` — mark one imported path settled; `--all` marks
+  every pending one.
 
 ## mcp
 

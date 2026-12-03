@@ -8,12 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
 )
 
 func runGit(t *testing.T, r gitx.Runner, dir string, args ...string) string {
@@ -119,6 +120,85 @@ func findEntry(st *format.State, target string) (format.Materialized, bool) {
 		}
 	}
 	return format.Materialized{}, false
+}
+
+func TestApplyUpdatesGeneratedContent(t *testing.T) {
+	r := runner(t)
+	root, _, _, st := fixture(t, r)
+	m := materialize.New(root, filepath.Join(root, "loom"), r)
+	target := "repos/api/.claude/commands/test.md"
+	first := []byte("---\nname: test\ndescription: v1\n---\nv1\n")
+	entry := materialize.Entry{
+		Target: target, Kind: materialize.FileKind, Strategy: linkfs.Reference,
+		Prefer: []linkfs.Strategy{linkfs.Reference}, Agent: "claude",
+		Hash: linkfs.HashBytes(first), Content: first,
+	}
+	if _, err := m.Apply("claude", []materialize.Entry{entry}, &st); err != nil {
+		t.Fatal(err)
+	}
+	second := []byte("---\nname: test\ndescription: v2\n---\nv2\n")
+	entry.Hash = linkfs.HashBytes(second)
+	entry.Content = second
+	if _, err := m.Apply("claude", []materialize.Entry{entry}, &st); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(target)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != string(second) {
+		t.Errorf("content = %q", data)
+	}
+}
+
+func TestBuiltinCommandMaterialization(t *testing.T) {
+	r := runner(t)
+	root, loom, _, _ := fixture(t, r)
+	m := materialize.New(root, loom, r)
+	claude, _ := driver.Lookup("claude")
+
+	entries, _, err := m.Plan(claude, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	builtinTarget := "repos/api/.claude/commands/cmd-trama-normalize.md"
+	found := ""
+	for _, entry := range entries {
+		if entry.Target == builtinTarget {
+			found = string(entry.Content)
+		}
+	}
+	if !strings.Contains(found, "trama knowledge :imports") {
+		t.Fatalf("builtin content = %q", found)
+	}
+
+	m.BuiltinsDisabled = map[string]bool{"cmd-trama-normalize": true}
+	entries, _, err = m.Plan(claude, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan disabled: %v", err)
+	}
+	for _, entry := range entries {
+		if entry.Target == builtinTarget {
+			t.Error("a disabled builtin was planned")
+		}
+	}
+	m.BuiltinsDisabled = nil
+
+	writeFile(t, loom, "knowledge/main/commands/cmd-trama-normalize.md",
+		"---\nname: cmd-trama-normalize\ndescription: Loom override\n---\nLOOM OVERRIDE\n")
+	entries, _, err = m.Plan(claude, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan override: %v", err)
+	}
+	overridden := ""
+	for _, entry := range entries {
+		if entry.Target == builtinTarget {
+			overridden = string(entry.Content)
+		}
+	}
+	if !strings.Contains(overridden, "LOOM OVERRIDE") {
+		t.Errorf("loom file did not win: %q", overridden)
+	}
 }
 
 func TestPlanAdapterPermissions(t *testing.T) {
@@ -737,8 +817,8 @@ func TestCanonicalInvalidIsSkipped(t *testing.T) {
 	if len(warnings) != 1 || warnings[0].Code != materialize.WCanonicalInvalid {
 		t.Fatalf("warnings = %+v", warnings)
 	}
-	if len(entries) != 3 {
-		t.Errorf("entries = %d, want instructions plus two skills", len(entries))
+	if len(entries) != 4 {
+		t.Errorf("entries = %d, want instructions, two skills and the builtin", len(entries))
 	}
 	if _, err := m.Apply("claude", entries, &st); err != nil {
 		t.Fatal(err)

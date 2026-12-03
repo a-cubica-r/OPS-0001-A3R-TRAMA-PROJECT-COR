@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
 // WarningRelocateMissingClone reports the repos whose pointer could not be
@@ -22,6 +22,7 @@ const WarningRelocateMissingClone = "W_RELOCATE_MISSING_CLONE"
 type LoomRelocateOptions struct {
 	Root        string
 	URL         string
+	From        string
 	DryRun      bool
 	Interactive bool
 	URLPolicy   urlnorm.Policy
@@ -31,6 +32,7 @@ type LoomRelocateOptions struct {
 // (or would be, with --dry-run).
 type LoomRelocateResult struct {
 	URL      string
+	From     string
 	Repos    []string
 	Missing  []string
 	Changed  bool
@@ -62,6 +64,11 @@ func RelocateLoom(r gitx.Runner, opts LoomRelocateOptions) (LoomRelocateResult, 
 		return LoomRelocateResult{}, err
 	}
 
+	if opts.From != "" {
+		if _, err := urlnorm.NormalizeWith(opts.From, opts.URLPolicy); err != nil {
+			return LoomRelocateResult{}, err
+		}
+	}
 	oldURL := current
 	if st.PendingRelocation != nil {
 		if !sameURL(st.PendingRelocation.New, opts.URL, opts.URLPolicy) {
@@ -69,9 +76,11 @@ func RelocateLoom(r gitx.Runner, opts LoomRelocateOptions) (LoomRelocateResult, 
 				map[string]string{"state": "pending-relocation"})
 		}
 		oldURL = st.PendingRelocation.Old
+	} else if opts.From != "" {
+		oldURL = opts.From
 	}
 
-	result := LoomRelocateResult{URL: opts.URL, DryRun: opts.DryRun}
+	result := LoomRelocateResult{URL: opts.URL, From: oldURL, DryRun: opts.DryRun}
 	type planned struct {
 		repo string
 		dir  string
@@ -122,8 +131,8 @@ func RelocateLoom(r gitx.Runner, opts LoomRelocateOptions) (LoomRelocateResult, 
 		return result, nil
 	}
 
-	if !sameURL(current, opts.URL, opts.URLPolicy) && st.PendingRelocation == nil {
-		st.PendingRelocation = &format.PendingRelocation{Old: current, New: opts.URL}
+	if !sameURL(current, opts.URL, opts.URLPolicy) && st.PendingRelocation == nil && !sameURL(oldURL, opts.URL, opts.URLPolicy) {
+		st.PendingRelocation = &format.PendingRelocation{Old: oldURL, New: opts.URL}
 		if err := saveState(root, st); err != nil {
 			return result, err
 		}

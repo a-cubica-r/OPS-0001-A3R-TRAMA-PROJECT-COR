@@ -47,6 +47,7 @@ Common fixes:
 - `E_GUARD_PATH` — see the command help and the message parameters.
 - `E_IMPORT_EXISTS` — see the command help and the message parameters.
 - `E_IMPORT_SOURCE` — see the command help and the message parameters.
+- `E_IMPORT_UNKNOWN` — `knowledge :settle` names a path that is not in the import ledger (`{path}`).
 - `E_LOOM_BEHIND` — see the command help and the message parameters.
 - `E_LOOM_DIRTY` — see the command help and the message parameters.
 - `E_LOOM_DIVERGED` — see the command help and the message parameters.

@@ -8,16 +8,19 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ledger"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
 // Import actions in a plan.
@@ -720,6 +723,76 @@ func projectRel(target string) string {
 	return filepath.ToSlash(target)
 }
 
+// importLedger accumulates the entries of one knowledge :import.
+type importLedger struct {
+	loom   string
+	value  ledger.Ledger
+	source string
+	from   string
+	at     string
+}
+
+func newImportLedger(loom string, opts ImportOptions) (*importLedger, error) {
+	value, err := ledger.Load(loom)
+	if err != nil {
+		return nil, err
+	}
+	from := opts.From
+	if from == "" {
+		from = "repo"
+	}
+	at := time.Now().UTC()
+	if opts.Now != 0 {
+		at = time.Unix(opts.Now, 0).UTC()
+	}
+	return &importLedger{
+		loom: loom, value: value, source: opts.Source, from: from,
+		at: at.Format(time.RFC3339),
+	}, nil
+}
+
+func (l *importLedger) add(target, kind, sha string) {
+	rel, err := filepath.Rel(l.loom, target)
+	if err != nil {
+		return
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
+		return
+	}
+	l.value.Upsert(ledger.Entry{
+		Path: rel, Source: l.source, From: l.from, Kind: kind,
+		SHA256: sha, ImportedAt: l.at, Trama: version.Version, Status: ledger.Pending,
+	})
+}
+
+func (l *importLedger) count() int { return len(l.value.Entries) }
+
+func (l *importLedger) save() error { return ledger.Save(l.loom, l.value) }
+
+// kind classifies a written loom path by where it landed.
+func (l *importLedger) kind(target string) string {
+	rel, err := filepath.Rel(l.loom, target)
+	if err != nil {
+		return ledger.KindImported
+	}
+	rel = filepath.ToSlash(rel)
+	switch {
+	case strings.HasPrefix(rel, "knowledge/main/context/imported/"):
+		return ledger.KindImported
+	case strings.HasPrefix(rel, "skills/"):
+		return ledger.KindSkill
+	case strings.HasPrefix(rel, "knowledge/main/mcp/"):
+		return ledger.KindMCP
+	case strings.HasPrefix(rel, "documents/"):
+		return ledger.KindDocuments
+	case strings.HasPrefix(rel, "tools/"):
+		return ledger.KindTools
+	default:
+		return ledger.KindStructural
+	}
+}
+
 func isV0Knowledge(dir string) bool {
 	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
 		return false
@@ -771,6 +844,10 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 	if err != nil {
 		return result, err
 	}
+	records, err := newImportLedger(loom, opts)
+	if err != nil {
+		return result, err
+	}
 	knowledge, err := loadKnowledge(root)
 	if err != nil {
 		return result, err
@@ -791,9 +868,10 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 		if err := writeImport(file.target, data); err != nil {
 			return result, err
 		}
+		records.add(file.target, records.kind(file.target), hashBytes(data))
 		result.Copied++
 	}
-	if err := writeMCPFiles(plan, &result); err != nil {
+	if err := writeMCPFiles(plan, &result, records); err != nil {
 		return result, err
 	}
 	for _, entry := range plan.Entries {
@@ -824,6 +902,7 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 				if err := writeImport(filepath.Join(imported, filepath.FromSlash(file.rel)), data); err != nil {
 					return result, err
 				}
+				records.add(filepath.Join(imported, filepath.FromSlash(file.rel)), ledger.KindImported, hashBytes(data))
 				result.Copied++
 			}
 			result.Conflicts++
@@ -835,9 +914,11 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 			if err != nil {
 				return result, err
 			}
-			if err := writeImport(filepath.Join(targetRoot, filepath.FromSlash(file.rel)), data); err != nil {
+			target := filepath.Join(targetRoot, filepath.FromSlash(file.rel))
+			if err := writeImport(target, data); err != nil {
 				return result, err
 			}
+			records.add(target, ledger.KindSkill, hashBytes(data))
 		}
 		manifest.Skills[skill.id] = skill.entry
 		if !selectsAll(knowledge.Skills) && !containsString(knowledge.Skills, skill.id) {
@@ -857,6 +938,11 @@ func ApplyImport(r gitx.Runner, opts ImportOptions) (ImportResult, error) {
 	}
 	if err := store.WriteJSON(filepath.Join(loom, "knowledge", "main", "knowledge.json"), knowledge); err != nil {
 		return result, err
+	}
+	if records.count() > 0 {
+		if err := records.save(); err != nil {
+			return result, err
+		}
 	}
 
 	if opts.From == "repo" && len(plan.Cleanup) > 0 {

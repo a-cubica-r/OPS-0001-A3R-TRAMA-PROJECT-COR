@@ -24,10 +24,12 @@ leer. `--help --json` es `E_CLI_FLAG_CONFLICT`. `--version --json` devuelve
 | Orden | `data` |
 |---|---|
 | `project :new` | `root`, `loom`, `remote_configured` |
-| `project :join` | `root`, `loom`, `repos[]` (`name`, `path`, `cloned`, `error`) |
+| `project :join` | `root`, `destination`, `loom`, `repos[]` (`name`, `path`, `cloned`, `error`) |
 | `project :link` / `:unlink` | `agents`, `entries` |
 | `project :status` | `branch`, `dirty`, `repos[]`, `agents[]` |
-| `project :doctor` | `link_dir`, `link_file`, `versions[]`, `findings[]` |
+| `project :doctor` | `link_dir`, `link_file`, `versions[]`, `builtins[]`, `findings[]` |
+| `project :builtins` | array de `name`, `version`, `description`, `disabled`, `overridden` |
+| `project :builtins --disable/--enable` | `name`, `disabled`, `enabled`, `agents`, `entries` |
 | `project :migrate` | `backup`, `files[]`, `migrated`, `up_to_date`, `agents`, `entries`, `network_pending` |
 | `repo :add` / `:remove` | campos del repo (`name`, `path`, `branch`, `adopted`, `clone_kept`, `pointer_removed`) |
 | `repo :fetch` | array de `name`, `path`, `cloned`, `error` |
@@ -41,8 +43,10 @@ leer. `--help --json` es `E_CLI_FLAG_CONFLICT`. `--version --json` devuelve
 | `skill :remove` | `skill` |
 | `loom :push` | `changes`, `subject`, `branch`, `remote`, `committed`, `pushed`, `up_to_date` |
 | `loom :pull` | `branch`, `updated`, `up_to_date`, `agents`, `entries`, `new_repos`, `removed_repos` |
-| `loom :relocate` | `url`, `repos[]`, `missing[]`, `changed`, `dry_run` |
+| `loom :relocate` | `url`, `from`, `repos[]`, `missing[]`, `changed`, `dry_run` |
 | `knowledge :import` | `source`, contadores, `mcp[]`, `mcp_vars[]`, `cleanup`, `committed`, `dry_run`, `plan[]` |
+| `knowledge :imports` | array de `path`, `kind`, `source`, `imported_at`, `status`, `file` |
+| `knowledge :settle` | `path`, `all`, `settled` |
 | `mcp :list` | array de `name`, `type`, `os[]`, `repos[]`, `target`, `references[]`, `trusted`, `disabled`, `agents[]` |
 | `mcp :disable` / `:enable` | `name`, `disabled`, `enabled`, `agents`, `entries` |
 | `config :lang` | `lang`, `origin`, `saved` |

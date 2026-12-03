@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
 // newLoomRemote creates a bare loom with a manifest and a knowledge descriptor.
@@ -80,18 +80,24 @@ func TestJoinFromLoom(t *testing.T) {
 		{Name: "bot", URL: botURL, Branch: "main", Knowledge: "main"},
 	}, 1)
 	dir := t.TempDir()
-
+	announced := ""
 	result, err := ops.JoinProject(r, ops.JoinProjectOptions{
 		URL:       fileURL(loom),
 		Dir:       dir,
 		Version:   "0.0.0-test",
 		URLPolicy: allowFile,
+		OnDestination: func(path string) {
+			announced = path
+		},
 	})
 	if err != nil {
 		t.Fatalf("JoinProject: %v", err)
 	}
 
 	root := filepath.Join(dir, "demo")
+	if announced != root {
+		t.Errorf("announced destination = %q, want %q", announced, root)
+	}
 	if result.Root != root || result.Loom != filepath.Join(root, "loom") {
 		t.Errorf("result = %+v", result)
 	}

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
 const oldLoomURL = "https://github.com/x/old-loom"
@@ -181,6 +181,34 @@ func TestRelocateLoomPushLockSkipsForeignCommits(t *testing.T) {
 	}
 	if got := pointerLoom(t, root, "api"); got != newLoomURL {
 		t.Errorf("pointer = %q", got)
+	}
+}
+
+func TestRelocateLoomFromWhenOriginIsNew(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root, _ := relocateFixture(t, r)
+	run(t, r, filepath.Join(root, "loom"), "remote", "set-url", "origin", newLoomURL)
+
+	_, err := ops.RelocateLoom(r, ops.LoomRelocateOptions{
+		Root: root, URL: newLoomURL, URLPolicy: allowFile,
+	})
+	requireFailure(t, err, failure.CodePointerForeign, "error.pointer.foreign")
+
+	result, err := ops.RelocateLoom(r, ops.LoomRelocateOptions{
+		Root: root, URL: newLoomURL, From: oldLoomURL, URLPolicy: allowFile,
+	})
+	if err != nil {
+		t.Fatalf("RelocateLoom --from: %v", err)
+	}
+	if !result.Changed || result.From != oldLoomURL {
+		t.Errorf("result = %+v", result)
+	}
+	if got := pointerLoom(t, root, "api"); got != newLoomURL {
+		t.Errorf("pointer = %q", got)
+	}
+	if state := readState(t, root); state.PendingRelocation != nil {
+		t.Errorf("pending mark = %+v", state.PendingRelocation)
 	}
 }
 

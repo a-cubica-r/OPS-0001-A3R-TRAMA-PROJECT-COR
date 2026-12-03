@@ -1,3 +1,5 @@
+<p><img src="docs/assets/trama-logo-3x3.svg" alt="Trama" width="120"></p>
+
 # Trama
 
 Trama comparte el conocimiento de tus agentes de IA (instrucciones, skills,
@@ -12,25 +14,25 @@ Requiere git 2.30 o superior. Windows 10/11 y Linux.
 PowerShell (Windows):
 
 ```powershell
-irm https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1 | iex
 ```
 
 bash (Linux):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh
 ```
 
 Desinstalar (PowerShell, sin cerrar la sesión):
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1))) -Uninstall
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.ps1))) -Uninstall
 ```
 
 Desinstalar (bash):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/main/install.sh | sh -s -- --uninstall
 ```
 
 ## Inicio en cinco minutos

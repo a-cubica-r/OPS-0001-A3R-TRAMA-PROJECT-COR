@@ -32,6 +32,38 @@
 source. The full guide is in
 `loom/documents/guides/MIGRATING-FROM-V0.md` in the loom.
 
+## Normalizing imported knowledge
+
+Every import records what it wrote in
+`knowledge/main/context/imported/ledger.json`. The builtin
+`/cmd-trama-normalize` command uses it to tell imported material from the rest.
+
+1. Run the import:
+
+   ```powershell
+   trama knowledge :import --from repo --clean no api
+   ```
+
+2. Open your agent in the repository and run `/cmd-trama-normalize`.
+3. Review the report and the pending paths:
+
+   ```powershell
+   trama knowledge :imports
+   trama knowledge :imports --all
+   ```
+
+4. Publish the loom:
+
+   ```powershell
+   trama loom :push
+   ```
+
+`knowledge :imports` shows pending entries with path, kind, source, date and
+whether the file is unchanged, changed or missing. `knowledge :settle "<path>"`
+marks one path settled; `--all` marks every pending one. The command never
+deletes files: it only updates the ledger. `project :builtins --disable
+"cmd-trama-normalize"` hides the builtin on this machine.
+
 ## Moving repositories to another organization
 
 1. Transfer the repositories and the loom in GitHub. GitHub keeps redirects for

@@ -66,9 +66,9 @@ jobs:
           if [ "${GOOS}" = "windows" ]; then ext=".exe"; fi
           go build -trimpath \
             -ldflags "-s -w \
-              -X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=${version} \
-              -X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Commit=${commit} \
-              -X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Date=${date}" \
+              -X github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=${version} \
+              -X github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Commit=${commit} \
+              -X github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Date=${date}" \
             -o "trama-${GOOS}-${GOARCH}${ext}" \
             ./cmd/trama
 

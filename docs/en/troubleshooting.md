@@ -44,9 +44,16 @@
   `E_POINTER_FOREIGN` only for a pointer that is neither the old nor the new URL.
   Repos without a clone are reported with `W_RELOCATE_MISSING_CLONE`; run
   `repo :fetch` and repeat. `E_REPO_BUSY` means the repo is in the middle of an
-  operation. `--dry-run` writes nothing. If the command is interrupted, run it
-  again with the same new URL: the pending mark in `.trama/state.json` resumes
-  it. After either relocate command, publish the loom with `loom :push`.
+  operation. `--dry-run` writes nothing. If the origin is already the new URL but
+  the pointers still have the old one (for example after `project :join` with the
+  new URL), pass `--from "<old-url>"`. If the command is interrupted, run it again
+  with the same new URL: the pending mark in `.trama/state.json` resumes it.
+  After either relocate command, publish the loom with `loom :push`.
+- **Imported knowledge and `/cmd-trama-normalize`**: `knowledge :imports` lists
+  the pending ledger entries; `knowledge :settle` marks them settled. The builtin
+  command only works on those entries and on `context/imported/`. If it is
+  missing, check `project :builtins` (it may be disabled on this machine or
+  overridden by a loom file).
 - **The agent can read the environment**: when an MCP failed, OpenCode used
   `psql` with the database password from its own environment. Prefer
   `permission bash: ask` and a read-only database user per MCP.

@@ -6,8 +6,9 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ledger"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
 )
 
 // planMCPFiles converts the MCP servers of the source root into canonical
@@ -106,7 +107,7 @@ func addUnique(values []string, value string) []string {
 }
 
 // writeMCPFiles writes the canonical files of an applied import.
-func writeMCPFiles(plan ImportPlan, result *ImportResult) error {
+func writeMCPFiles(plan ImportPlan, result *ImportResult, records *importLedger) error {
 	for _, file := range plan.mcpFiles {
 		data, err := mcp.Marshal(file.def)
 		if err != nil {
@@ -114,6 +115,9 @@ func writeMCPFiles(plan ImportPlan, result *ImportResult) error {
 		}
 		if err := writeImport(file.target, data); err != nil {
 			return err
+		}
+		if records != nil {
+			records.add(file.target, ledger.KindMCP, hashBytes(data))
 		}
 		if file.action == ImportCopy {
 			result.Copied++

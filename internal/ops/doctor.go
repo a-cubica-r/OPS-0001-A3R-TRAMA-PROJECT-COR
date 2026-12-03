@@ -12,28 +12,29 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
 // Doctor finding codes.
 const (
-	DoctorRepoMissing      = "repo.missing"
-	DoctorPointerMissing   = "pointer.missing"
-	DoctorPointerForeign   = "pointer.foreign"
-	DoctorPointerInvalid   = "pointer.invalid"
-	DoctorTargetTracked    = "target.tracked"
-	DoctorTargetUnexpected = "target.unexpected"
-	DoctorMigrationPending = "migration.pending"
-	DoctorDuplicateSkills  = "skills.duplicate"
+	DoctorRepoMissing       = "repo.missing"
+	DoctorPointerMissing    = "pointer.missing"
+	DoctorPointerForeign    = "pointer.foreign"
+	DoctorPointerInvalid    = "pointer.invalid"
+	DoctorTargetTracked     = "target.tracked"
+	DoctorTargetUnexpected  = "target.unexpected"
+	DoctorMigrationPending  = "migration.pending"
+	DoctorDuplicateSkills   = "skills.duplicate"
+	DoctorBuiltinOverridden = "builtin.overridden"
 )
 
 // DoctorOptions are the inputs of project :doctor.
@@ -65,11 +66,20 @@ type DoctorVersion struct {
 	Status string // ok, newer, older or unknown
 }
 
+// DoctorBuiltin is one embedded command and its state.
+type DoctorBuiltin struct {
+	Name       string
+	Version    string
+	Disabled   bool
+	Overridden bool
+}
+
 // DoctorReport is the result of project :doctor.
 type DoctorReport struct {
 	LinkDir  bool
 	LinkFile bool
 	Versions []DoctorVersion
+	Builtins []DoctorBuiltin
 	Findings []DoctorFinding
 }
 
@@ -123,6 +133,18 @@ func Doctor(r gitx.Runner, opts DoctorOptions) (DoctorReport, error) {
 
 	report.Findings = append(report.Findings, agentFileFindings(r, root, st, manifest)...)
 	report.Findings = append(report.Findings, mcpDoctorFindings(root, st, manifest, opts)...)
+
+	if builtins, err := ListBuiltins(root); err == nil {
+		for _, item := range builtins {
+			report.Builtins = append(report.Builtins, DoctorBuiltin{
+				Name: item.Name, Version: item.Version, Disabled: item.Disabled, Overridden: item.Overridden,
+			})
+			if item.Overridden {
+				report.Findings = append(report.Findings, DoctorFinding{Code: DoctorBuiltinOverridden,
+					Params: map[string]string{"name": item.Name, "version": item.Version}})
+			}
+		}
+	}
 
 	files, err := migrate.Default().Pending(root, opts.ConfigPath)
 	if err != nil {

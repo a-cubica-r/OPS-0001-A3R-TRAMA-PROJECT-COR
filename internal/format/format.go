@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
 // Highest format understood for each file type. They are variables so tests can
@@ -75,6 +75,7 @@ type State struct {
 	ExcludeBlocks     []ExcludeBlock        `json:"excludeBlocks"`
 	MCPTrust          map[string]string     `json:"mcpTrust,omitempty"`
 	MCPDisabled       []string              `json:"mcpDisabled,omitempty"`
+	BuiltinsDisabled  []string              `json:"builtinsDisabled,omitempty"`
 	PendingRelocation *PendingRelocation    `json:"pendingRelocation,omitempty"`
 }
 
@@ -312,6 +313,13 @@ func (s *State) Validate() error {
 			return formatInvalid(file)
 		}
 		seenDisabled[name] = true
+	}
+	seenBuiltins := map[string]bool{}
+	for _, name := range s.BuiltinsDisabled {
+		if !isSafeSegment(name) || seenBuiltins[name] {
+			return formatInvalid(file)
+		}
+		seenBuiltins[name] = true
 	}
 
 	if s.PendingRelocation != nil {

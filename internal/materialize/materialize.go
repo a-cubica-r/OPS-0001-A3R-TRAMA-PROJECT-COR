@@ -12,15 +12,16 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/canonical"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/builtin"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/canonical"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/mcp"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 )
 
 // Warning codes produced by materialization.
@@ -78,11 +79,12 @@ type Entry struct {
 
 // Manager materializes for one project.
 type Manager struct {
-	Root     string
-	LoomDir  string
-	Runner   gitx.Runner
-	DirLink  bool
-	FileLink bool
+	Root             string
+	LoomDir          string
+	Runner           gitx.Runner
+	DirLink          bool
+	FileLink         bool
+	BuiltinsDisabled map[string]bool
 }
 
 // MCPSelection is the set of MCP servers that reach one agent destination.
@@ -317,6 +319,7 @@ func materializationNeeded(entries []format.Materialized, target string) bool {
 func (m *Manager) canonicalEntries(d driver.Driver, mode, dest string) ([]Entry, []Warning, error) {
 	var entries []Entry
 	var warnings []Warning
+	overridden := map[string]bool{}
 	for _, piece := range []struct {
 		name     driver.Piece
 		subagent bool
@@ -342,6 +345,10 @@ func (m *Manager) canonicalEntries(d driver.Driver, mode, dest string) ([]Entry,
 			}
 			if strings.EqualFold(file.Name(), "README.md") {
 				continue
+			}
+			if piece.name == driver.Commands {
+				overridden[strings.ToLower(file.Name())] = true
+				overridden[strings.ToLower(strings.TrimSuffix(file.Name(), path.Ext(file.Name())))] = true
 			}
 			name := strings.TrimSuffix(file.Name(), path.Ext(file.Name()))
 			rel := path.Join("knowledge/main", string(piece.name), file.Name())
@@ -385,7 +392,51 @@ func (m *Manager) canonicalEntries(d driver.Driver, mode, dest string) ([]Entry,
 			})
 		}
 	}
+	extra, extraWarnings, err := m.builtinEntries(d, mode, dest, overridden)
+	if err != nil {
+		return nil, warnings, err
+	}
+	entries = append(entries, extra...)
+	warnings = append(warnings, extraWarnings...)
 	return entries, warnings, nil
+}
+
+// builtinEntries appends the embedded commands that are not overridden by a
+// loom file and not disabled by this member.
+func (m *Manager) builtinEntries(d driver.Driver, mode, dest string, overridden map[string]bool) ([]Entry, []Warning, error) {
+	targetDir := d.Targets[mode][driver.Commands]
+	if targetDir == "" {
+		return nil, nil, nil
+	}
+	commands, err := builtin.List()
+	if err != nil {
+		return nil, []Warning{{Code: WCanonicalInvalid, Params: map[string]string{"path": "builtin"}}}, nil
+	}
+	var entries []Entry
+	for _, command := range commands {
+		if m.BuiltinsDisabled[command.Name] || overridden[strings.ToLower(command.FileName)] {
+			continue
+		}
+		content, err := command.Doc.Render(d.Name, false)
+		if err != nil {
+			return nil, nil, err
+		}
+		override := filepath.Join(m.LoomDir, "knowledge", "main", "adapters", d.Role,
+			string(driver.Commands), command.FileName)
+		if overrideData, err := os.ReadFile(override); err == nil {
+			content = overrideData
+		}
+		entries = append(entries, Entry{
+			Target:   joinRel(dest, path.Join(targetDir, command.FileName)),
+			Kind:     FileKind,
+			Strategy: linkfs.Copy,
+			Prefer:   []linkfs.Strategy{linkfs.Copy},
+			Agent:    d.Name,
+			Hash:     linkfs.HashBytes(content),
+			Content:  content,
+		})
+	}
+	return entries, nil, nil
 }
 
 // Apply creates or refreshes the entries and records them in st.

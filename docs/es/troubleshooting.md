@@ -44,10 +44,17 @@
   `E_POINTER_FOREIGN` solo para un pointer que no es ni la URL vieja ni la nueva.
   Los repos sin clon se reportan con `W_RELOCATE_MISSING_CLONE`; ejecuta
   `repo :fetch` y repite. `E_REPO_BUSY` significa que el repo está en medio de una
-  operación. `--dry-run` no escribe nada. Si el comando se interrumpe, ejecútalo
-  otra vez con la misma URL nueva: la marca pendiente de `.trama/state.json` lo
+  operación. `--dry-run` no escribe nada. Si el origin ya es la URL nueva pero los
+  pointers siguen con la vieja (por ejemplo tras `project :join` con la URL
+  nueva), pasa `--from "<url-vieja>"`. Si el comando se interrumpe, ejecútalo otra
+  vez con la misma URL nueva: la marca pendiente de `.trama/state.json` lo
   reanuda. Tras cualquiera de los dos comandos de reubicación, publica el loom con
   `loom :push`.
+- **Conocimiento importado y `/cmd-trama-normalize`**: `knowledge :imports` lista
+  las entradas pendientes del registro; `knowledge :settle` las marca resueltas.
+  El comando incluido solo trabaja sobre esas entradas y sobre
+  `context/imported/`. Si falta, revisa `project :builtins` (puede estar
+  desactivado en esta máquina o reemplazado por un archivo del loom).
 - **El agente puede leer el entorno**: cuando un MCP falló, OpenCode usó `psql`
   con la contraseña de la base tomada de su propio entorno. Prefiere
   `permission bash: ask` y un usuario de base de datos de solo lectura por MCP.

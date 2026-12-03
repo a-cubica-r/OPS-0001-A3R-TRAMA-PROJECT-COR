@@ -10,16 +10,16 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
 type jsonError struct {
@@ -66,9 +66,10 @@ type repoFetchData struct {
 }
 
 type projectJoinData struct {
-	Root  string          `json:"root"`
-	Loom  string          `json:"loom"`
-	Repos []repoFetchData `json:"repos"`
+	Root        string          `json:"root"`
+	Destination string          `json:"destination"`
+	Loom        string          `json:"loom"`
+	Repos       []repoFetchData `json:"repos"`
 }
 
 type linkData struct {
@@ -111,7 +112,24 @@ type doctorData struct {
 	LinkDir  bool                `json:"link_dir"`
 	LinkFile bool                `json:"link_file"`
 	Versions []doctorVersionData `json:"versions"`
+	Builtins []builtinData       `json:"builtins"`
 	Findings []doctorFindingData `json:"findings"`
+}
+
+type builtinData struct {
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description"`
+	Disabled    bool   `json:"disabled"`
+	Overridden  bool   `json:"overridden"`
+}
+
+type builtinToggleData struct {
+	Name     string `json:"name"`
+	Disabled bool   `json:"disabled"`
+	Enabled  bool   `json:"enabled"`
+	Agents   int    `json:"agents"`
+	Entries  int    `json:"entries"`
 }
 
 type migrateFileData struct {
@@ -225,6 +243,7 @@ type loomPullData struct {
 
 type loomRelocateData struct {
 	URL     string   `json:"url"`
+	From    string   `json:"from,omitempty"`
 	Repos   []string `json:"repos"`
 	Missing []string `json:"missing"`
 	Changed bool     `json:"changed"`
@@ -243,6 +262,21 @@ type importEntryData struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
 	Action string `json:"action"`
+}
+
+type importLedgerEntryData struct {
+	Path       string `json:"path"`
+	Kind       string `json:"kind"`
+	Source     string `json:"source"`
+	ImportedAt string `json:"imported_at"`
+	Status     string `json:"status"`
+	File       string `json:"file"`
+}
+
+type settleData struct {
+	Path    string `json:"path,omitempty"`
+	All     bool   `json:"all"`
+	Settled int    `json:"settled"`
 }
 
 type importData struct {
@@ -348,7 +382,7 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 		if err != nil {
 			return fail(err)
 		}
-		data := projectJoinData{Root: joined.Root, Loom: joined.Loom}
+		data := projectJoinData{Root: joined.Root, Destination: joined.Root, Loom: joined.Loom}
 		var warnings []jsonWarning
 		failed := false
 		for _, repo := range joined.Repos {
@@ -401,6 +435,10 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			for _, item := range report.Versions {
 				data.Versions = append(data.Versions, doctorVersionData{Name: item.Name, Found: item.Found, Status: item.Status})
 			}
+			for _, item := range report.Builtins {
+				data.Builtins = append(data.Builtins, builtinData{Name: item.Name, Version: item.Version,
+					Disabled: item.Disabled, Overridden: item.Overridden})
+			}
 			for _, finding := range report.Findings {
 				data.Findings = append(data.Findings, doctorFindingData{Code: finding.Code, Params: finding.Params})
 			}
@@ -437,6 +475,37 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			warnings := materializeWarnings(lang, result.Warnings)
 			warnings = append(warnings, pushWarningsJSON(lang, result.PushWarnings)...)
 			return write(true, data, nil, warnings)
+		case "builtins":
+			disable, hasDisable := action.Modifiers["disable"]
+			enable, hasEnable := action.Modifiers["enable"]
+			if hasDisable && hasEnable {
+				return fail(failure.New(failure.CodeCLIFlagConflict, "error.cli.flag_conflict", nil))
+			}
+			if hasDisable || hasEnable {
+				if err := migrate.EnsureNoPending(root); err != nil {
+					return fail(err)
+				}
+				name := disable
+				if hasEnable {
+					name = enable
+				}
+				status, linked, err := ops.SetBuiltinEnabled(runner, root, name, hasEnable, policy)
+				if err != nil {
+					return fail(err)
+				}
+				return write(true, builtinToggleData{Name: status.Name, Disabled: status.Disabled, Enabled: !status.Disabled,
+					Agents: linked.Agents, Entries: linked.Entries}, nil, materializeWarnings(lang, linked.Warnings))
+			}
+			statuses, err := ops.ListBuiltins(root)
+			if err != nil {
+				return fail(err)
+			}
+			var data []builtinData
+			for _, status := range statuses {
+				data = append(data, builtinData{Name: status.Name, Version: status.Version, Description: status.Description,
+					Disabled: status.Disabled, Overridden: status.Overridden})
+			}
+			return write(true, data, nil, nil)
 		case "new":
 			cwd, _ := os.Getwd()
 			created, err := ops.NewProject(runner, ops.ProjectNewOptions{
@@ -458,7 +527,7 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			if err != nil {
 				return fail(err)
 			}
-			data := projectJoinData{Root: joined.Root, Loom: joined.Loom}
+			data := projectJoinData{Root: joined.Root, Destination: joined.Root, Loom: joined.Loom}
 			var warnings []jsonWarning
 			for _, repo := range joined.Repos {
 				item := repoFetchData{Name: repo.Name, Path: repo.Path, Cloned: repo.Cloned}
@@ -687,12 +756,13 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 				return fail(err)
 			}
 			result, err := ops.RelocateLoom(runner, ops.LoomRelocateOptions{
-				Root: root, URL: *action.Arg, DryRun: action.Mod("dry-run") == "true", URLPolicy: policy,
+				Root: root, URL: *action.Arg, From: action.Mod("from"),
+				DryRun: action.Mod("dry-run") == "true", URLPolicy: policy,
 			})
 			if err != nil {
 				return fail(err)
 			}
-			return write(true, loomRelocateData{URL: result.URL, Repos: result.Repos, Missing: result.Missing,
+			return write(true, loomRelocateData{URL: result.URL, From: result.From, Repos: result.Repos, Missing: result.Missing,
 				Changed: result.Changed, DryRun: result.DryRun}, nil, opsWarnings(lang, result.Warnings))
 		}
 	case "knowledge":
@@ -700,7 +770,39 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 		if err != nil {
 			return fail(err)
 		}
-		if action.Name == "import" {
+		switch action.Name {
+		case "imports":
+			entries, err := ops.ListImports(root, action.Mod("all") == "true")
+			if err != nil {
+				return fail(err)
+			}
+			var data []importLedgerEntryData
+			for _, entry := range entries {
+				data = append(data, importLedgerEntryData{
+					Path: entry.Path, Kind: entry.Kind, Source: entry.Source,
+					ImportedAt: entry.ImportedAt, Status: entry.Status, File: entry.File,
+				})
+			}
+			return write(true, data, nil, nil)
+		case "settle":
+			all := action.Mod("all") == "true"
+			path := ""
+			if action.Arg != nil {
+				path = *action.Arg
+			}
+			if path == "" && !all {
+				return fail(failure.New(failure.CodeCLIMissingArg, "error.cli.missing_arg",
+					map[string]string{"subject": "knowledge", "action": ":settle"}))
+			}
+			if err := migrate.EnsureNoPending(root); err != nil {
+				return fail(err)
+			}
+			settledPath, count, err := ops.SettleImport(root, path, all)
+			if err != nil {
+				return fail(err)
+			}
+			return write(true, settleData{Path: settledPath, All: all, Settled: count}, nil, nil)
+		case "import":
 			if err := migrate.EnsureNoPending(root); err != nil {
 				return fail(err)
 			}

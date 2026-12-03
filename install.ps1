@@ -4,7 +4,7 @@ param(
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $ErrorActionPreference = 'Stop'
-$Repo = 'a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR'
+$Repo = 'trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR'
 $Binary = 'trama.exe'
 $CustomDir = $env:TRAMA_INSTALL_DIR
 $DefaultDir = Join-Path $env:LOCALAPPDATA 'Programs\trama'

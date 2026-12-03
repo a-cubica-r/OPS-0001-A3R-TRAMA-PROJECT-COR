@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 )
 
 func setRepoURL(t *testing.T, root, name, url string) {
@@ -259,8 +259,8 @@ func TestLinkMissingFetch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LinkProject: %v", err)
 	}
-	if result.Entries != 4 {
-		t.Errorf("entries = %d, want 4", result.Entries)
+	if result.Entries != 6 {
+		t.Errorf("entries = %d, want 6", result.Entries)
 	}
 	for _, name := range []string{"api", "bot"} {
 		if _, err := os.Stat(filepath.Join(root, "repos", name, "CLAUDE.md")); err != nil {

@@ -5,7 +5,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 )
 
 func strPtr(s string) *string {
@@ -548,12 +548,12 @@ func TestActionModDefaults(t *testing.T) {
 
 func TestCommandsCoverSpec(t *testing.T) {
 	want := map[string][]string{
-		"project":   {"new", "join", "link", "unlink", "status", "doctor", "migrate"},
+		"project":   {"new", "join", "link", "unlink", "status", "doctor", "migrate", "builtins"},
 		"loom":      {"pull", "push", "relocate"},
 		"repo":      {"add", "fetch", "remove", "list", "check", "relocate"},
 		"agent":     {"add", "remove", "list"},
 		"skill":     {"add", "update", "list", "remove"},
-		"knowledge": {"import"},
+		"knowledge": {"import", "imports", "settle"},
 		"mcp":       {"list", "disable", "enable"},
 		"config":    {"lang"},
 	}

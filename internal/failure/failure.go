@@ -35,6 +35,7 @@ const (
 	CodeMigrateFailed      = "E_MIGRATE_FAILED"
 	CodeImportExists       = "E_IMPORT_EXISTS"
 	CodeImportSource       = "E_IMPORT_SOURCE"
+	CodeImportUnknown      = "E_IMPORT_UNKNOWN"
 	CodeConfigInvalidLang  = "E_CONFIG_INVALID_LANG"
 	CodeConfigNoDir        = "E_CONFIG_NO_DIR"
 	CodeConfigUnreadable   = "E_CONFIG_UNREADABLE"

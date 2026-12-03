@@ -11,14 +11,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
 // TestEndToEndM1B walks the whole M1-B flow with local bare remotes, through
@@ -127,7 +127,8 @@ func TestEndToEndM1B(t *testing.T) {
 	joinDir := t.TempDir()
 	stdout, stderr, code = run("project", ":join", "--dir", joinDir, loomURL)
 	joined := filepath.Join(joinDir, "demo")
-	want = line(i18n.T("en", "cli.project.join.done", map[string]string{"path": joined})) +
+	want = line(i18n.T("en", "cli.project.join.destination", map[string]string{"path": joined})) +
+		line(i18n.T("en", "cli.project.join.done", map[string]string{"path": joined})) +
 		line(i18n.T("en", "cli.repo.fetch.done", map[string]string{"name": "api", "path": filepath.Join(joined, "repos", "api")})) +
 		line(i18n.T("en", "cli.repo.fetch.done", map[string]string{"name": "bot", "path": filepath.Join(joined, "repos", "bot")}))
 	requireOK("project :join", stdout, stderr, code, want)
@@ -1014,7 +1015,7 @@ func TestEndToEndM2(t *testing.T) {
 
 	stdout, stderr, code = run("project", ":link")
 	requireOK("project :link", stdout, stderr, code,
-		line(i18n.T("en", "cli.project.link.done", map[string]string{"agents": "2", "entries": "6"})))
+		line(i18n.T("en", "cli.project.link.done", map[string]string{"agents": "2", "entries": "9"})))
 	for name, dir := range map[string]string{"api": cloneAPI, "bot": cloneBot} {
 		if got := treeHash(t, dir); got == baseline[name] {
 			t.Errorf("%s was not re-materialized by link", name)

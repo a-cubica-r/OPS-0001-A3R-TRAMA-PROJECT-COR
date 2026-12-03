@@ -4,11 +4,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
 // Join sources accepted by project :join --from.
@@ -25,6 +25,9 @@ type JoinProjectOptions struct {
 	Interactive bool
 	Version     string
 	URLPolicy   urlnorm.Policy
+	// OnDestination runs after the loom manifest is read and before cloning
+	// repositories, with the final project path.
+	OnDestination func(string)
 }
 
 // JoinProjectResult reports the project and every clone attempted from the
@@ -92,6 +95,9 @@ func JoinProject(r gitx.Runner, opts JoinProjectOptions) (JoinProjectResult, err
 	dest := filepath.Join(dir, manifest.Name)
 	if err := ensureDestinationFree(dest); err != nil {
 		return JoinProjectResult{}, err
+	}
+	if opts.OnDestination != nil {
+		opts.OnDestination(dest)
 	}
 
 	if err := os.MkdirAll(filepath.Join(work, ".trama", "backup"), 0o755); err != nil {

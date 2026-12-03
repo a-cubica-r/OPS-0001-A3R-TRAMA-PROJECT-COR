@@ -86,7 +86,7 @@ jobs:
         run: |
           version="0.0.0-dev+$(git rev-parse --short HEAD)"
           go build \
-            -ldflags "-X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=${version}" \
+            -ldflags "-X github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=${version}" \
             -o "trama-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }}" \
             ./cmd/trama
 
@@ -129,7 +129,7 @@ jobs:
             name="trama-linux-amd64"
           fi
           export GOOS GOARCH
-          go build -ldflags "-X github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=0.0.0-dev+$(git rev-parse --short HEAD)" -o "dist/${name}" ./cmd/trama
+          go build -ldflags "-X github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version.Version=0.0.0-dev+$(git rev-parse --short HEAD)" -o "dist/${name}" ./cmd/trama
           cd dist
           sha256sum "${name}" > SHA256SUMS
 

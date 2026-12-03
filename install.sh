@@ -2,7 +2,7 @@
 # Trama installer for Linux. POSIX sh, no admin rights.
 set -eu
 
-repo="a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR"
+repo="trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR"
 binary="trama"
 install_dir="${TRAMA_INSTALL_DIR:-$HOME/.local/bin}"
 version="${TRAMA_VERSION:-latest}"

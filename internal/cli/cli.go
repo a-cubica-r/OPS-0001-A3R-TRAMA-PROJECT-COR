@@ -12,20 +12,20 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/project"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
-	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/config"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/guard"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/i18n"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/migrate"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/project"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ui"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
+	"github.com/trama-project/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
 // Run executes the command line in args and returns the process exit code.
@@ -113,6 +113,8 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runProjectDoctor(lang, p, policy, configPath)
 		case "migrate":
 			return runProjectMigrate(inv.Actions[0], lang, p, policy)
+		case "builtins":
+			return runProjectBuiltins(inv.Actions[0], lang, p, policy)
 		}
 	}
 	if inv.Subject == "loom" {
@@ -155,6 +157,10 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 		switch inv.Actions[0].Name {
 		case "import":
 			return runKnowledgeImport(inv.Actions[0], lang, p, policy)
+		case "imports":
+			return runKnowledgeImports(inv.Actions[0], lang, p)
+		case "settle":
+			return runKnowledgeSettle(inv.Actions[0], lang, p)
 		}
 	}
 	if inv.Subject == "mcp" {
@@ -425,6 +431,24 @@ func runProjectDoctor(lang string, p *ui.Printer, policy urlnorm.Policy, configP
 		p.Table(rows)
 	}
 
+	if len(report.Builtins) > 0 {
+		rows := [][]string{{
+			i18n.T(lang, "cli.project.doctor.builtin", nil),
+			i18n.T(lang, "cli.project.doctor.builtin_version", nil),
+			i18n.T(lang, "cli.project.doctor.builtin_state", nil),
+		}}
+		for _, builtin := range report.Builtins {
+			state := i18n.T(lang, "cli.project.doctor.builtin_active", nil)
+			if builtin.Overridden {
+				state = i18n.T(lang, "cli.project.doctor.builtin_overridden", nil)
+			} else if builtin.Disabled {
+				state = i18n.T(lang, "cli.project.doctor.builtin_disabled", nil)
+			}
+			rows = append(rows, []string{builtin.Name, builtin.Version, state})
+		}
+		p.Table(rows)
+	}
+
 	if len(report.Findings) == 0 {
 		p.Info(i18n.T(lang, "cli.project.doctor.ok", nil))
 		return 0
@@ -461,6 +485,8 @@ func doctorKey(code string) string {
 		return "cli.project.doctor.migration_pending"
 	case ops.DoctorDuplicateSkills:
 		return "cli.project.doctor.duplicate_skills"
+	case ops.DoctorBuiltinOverridden:
+		return "cli.project.doctor.builtin_overridden_finding"
 	case ops.WMCPInvalid:
 		return "cli.project.doctor.mcp_invalid"
 	case ops.WMCPUnknownRepo:
@@ -602,6 +628,7 @@ func runLoomRelocate(action grammar.Action, lang string, p *ui.Printer, policy u
 	result, err := ops.RelocateLoom(runner, ops.LoomRelocateOptions{
 		Root:        root,
 		URL:         url,
+		From:        action.Mod("from"),
 		DryRun:      dryRun,
 		Interactive: stdinIsTerminal(),
 		URLPolicy:   policy,
@@ -656,6 +683,71 @@ func runRepoRelocate(action grammar.Action, lang string, p *ui.Printer, policy u
 		p.Info(i18n.T(lang, "cli.repo.relocate.no_clone", nil))
 	}
 	p.Info(i18n.T(lang, "cli.loom.relocate.push", nil))
+	return 0
+}
+
+// runProjectBuiltins lists the embedded commands or toggles one for this member.
+func runProjectBuiltins(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	disable, hasDisable := action.Modifiers["disable"]
+	enable, hasEnable := action.Modifiers["enable"]
+	if hasDisable && hasEnable {
+		return fail(p, lang, failure.New(failure.CodeCLIFlagConflict, "error.cli.flag_conflict", nil))
+	}
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if hasDisable || hasEnable {
+		if code, blocked := pendingWrite(root, lang, p); blocked {
+			return code
+		}
+		name := disable
+		if hasEnable {
+			name = enable
+		}
+		status, linked, err := ops.SetBuiltinEnabled(runner, root, name, hasEnable, policy)
+		if err != nil {
+			return fail(p, lang, err)
+		}
+		key := "cli.project.builtins.disabled_done"
+		if hasEnable {
+			key = "cli.project.builtins.enabled_done"
+		}
+		p.OK(i18n.T(lang, key, map[string]string{"name": status.Name}))
+		if linked.Agents > 0 {
+			p.Info(i18n.T(lang, "cli.project.builtins.relinked", map[string]string{
+				"agents": strconv.Itoa(linked.Agents), "entries": strconv.Itoa(linked.Entries),
+			}))
+		}
+		writeMaterializeWarnings(p, lang, linked.Warnings)
+		return 0
+	}
+	statuses, err := ops.ListBuiltins(root)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if len(statuses) == 0 {
+		p.Info(i18n.T(lang, "cli.project.builtins.empty", nil))
+		return 0
+	}
+	yes, no := i18n.T(lang, "cli.yes", nil), i18n.T(lang, "cli.no", nil)
+	rows := [][]string{{
+		i18n.T(lang, "cli.project.builtins.name", nil),
+		i18n.T(lang, "cli.project.builtins.version", nil),
+		i18n.T(lang, "cli.project.builtins.disabled", nil),
+		i18n.T(lang, "cli.project.builtins.overridden", nil),
+	}}
+	for _, status := range statuses {
+		disabled, overridden := no, no
+		if status.Disabled {
+			disabled = yes
+		}
+		if status.Overridden {
+			overridden = yes
+		}
+		rows = append(rows, []string{status.Name, status.Version, disabled, overridden})
+	}
+	p.Table(rows)
 	return 0
 }
 
@@ -764,6 +856,73 @@ func runProjectMigrate(action grammar.Action, lang string, p *ui.Printer, policy
 	writeWarnings(p, lang, result.PushWarnings)
 	writeMaterializeWarnings(p, lang, result.Warnings)
 	p.Info(i18n.T(lang, "cli.project.migrate.push", nil))
+	return 0
+}
+
+// runKnowledgeImports lists the ledger entries pending normalization.
+func runKnowledgeImports(action grammar.Action, lang string, p *ui.Printer) int {
+	_, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	entries, err := ops.ListImports(root, action.Mod("all") == "true")
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if len(entries) == 0 {
+		p.Info(i18n.T(lang, "cli.knowledge.imports.empty", nil))
+		return 0
+	}
+	rows := [][]string{{
+		i18n.T(lang, "cli.knowledge.imports.path", nil),
+		i18n.T(lang, "cli.knowledge.imports.kind", nil),
+		i18n.T(lang, "cli.knowledge.imports.source", nil),
+		i18n.T(lang, "cli.knowledge.imports.imported", nil),
+		i18n.T(lang, "cli.knowledge.imports.status", nil),
+		i18n.T(lang, "cli.knowledge.imports.file", nil),
+	}}
+	for _, entry := range entries {
+		rows = append(rows, []string{
+			entry.Path,
+			entry.Kind,
+			entry.Source,
+			entry.ImportedAt,
+			i18n.T(lang, "cli.knowledge.imports.status."+entry.Status, nil),
+			i18n.T(lang, "cli.knowledge.imports.file."+entry.File, nil),
+		})
+	}
+	p.Table(rows)
+	return 0
+}
+
+// runKnowledgeSettle marks one imported path, or every pending path, settled.
+func runKnowledgeSettle(action grammar.Action, lang string, p *ui.Printer) int {
+	all := action.Mod("all") == "true"
+	path := ""
+	if action.Arg != nil {
+		path = *action.Arg
+	}
+	if path == "" && !all {
+		return fail(p, lang, failure.New(failure.CodeCLIMissingArg, "error.cli.missing_arg",
+			map[string]string{"subject": "knowledge", "action": ":settle"}))
+	}
+	_, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	settledPath, count, err := ops.SettleImport(root, path, all)
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if all {
+		p.OK(i18n.T(lang, "cli.knowledge.settle.all", map[string]string{"count": strconv.Itoa(count)}))
+	} else {
+		p.OK(i18n.T(lang, "cli.knowledge.settle.done", map[string]string{"path": settledPath}))
+	}
+	p.Info(i18n.T(lang, "cli.knowledge.settle.push", nil))
 	return 0
 }
 
@@ -1158,6 +1317,9 @@ func runProjectJoin(action grammar.Action, lang string, p *ui.Printer, policy ur
 		Interactive: interactive,
 		Version:     version.Version,
 		URLPolicy:   policy,
+		OnDestination: func(path string) {
+			p.Info(i18n.T(lang, "cli.project.join.destination", map[string]string{"path": path}))
+		},
 	})
 	stop()
 	if err != nil {
