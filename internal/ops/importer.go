@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
@@ -35,6 +36,7 @@ const (
 	WImportTooLarge       = "W_IMPORT_TOO_LARGE"
 	WImportSecretSkipped  = "W_IMPORT_SECRET_SKIPPED"
 	WImportSkillInvalid   = "W_IMPORT_SKILL_INVALID"
+	WImportJSONCInvalid   = "W_IMPORT_JSONC_INVALID"
 	WImportLegacyAdapter  = "W_IMPORT_LEGACY_ADAPTER"
 	WImportCleanupSkipped = "W_IMPORT_CLEANUP_SKIPPED"
 	WImportNothing        = "W_IMPORT_NOTHING"
@@ -260,7 +262,7 @@ func planRepoCandidate(
 
 func addRepoFile(plan *ImportPlan, repoDir, abs, rel, importedRoot string) error {
 	base := path.Base(rel)
-	if base == ".mcp.json" || strings.EqualFold(base, "opencode.jsonc") {
+	if base == ".mcp.json" {
 		return nil
 	}
 	file, ok, warning := safeImportFile(abs, rel, "")
@@ -270,6 +272,15 @@ func addRepoFile(plan *ImportPlan, repoDir, abs, rel, importedRoot string) error
 	}
 	if !ok {
 		return nil
+	}
+	if strings.EqualFold(base, "opencode.jsonc") {
+		normalized, err := mcp.NormalizeJSONC(file.data)
+		if err != nil || !json.Valid(normalized) {
+			plan.Warnings = append(plan.Warnings, importWarning(WImportJSONCInvalid, rel))
+			return nil
+		}
+		file.data = normalized
+		file.hash = hashBytes(normalized)
 	}
 	file = sanitizeOpenCode(file)
 	target := filepath.Join(importedRoot, filepath.FromSlash(rel))
@@ -345,7 +356,10 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 		files, warnings := collectSafeTree(source)
 		plan.Warnings = append(plan.Warnings, warnings...)
 		for _, file := range files {
-			file, ok := filterImportFile(file)
+			file, ok, filterWarning := filterImportFile(file)
+			if filterWarning != nil {
+				plan.Warnings = append(plan.Warnings, *filterWarning)
+			}
 			if !ok {
 				continue
 			}
@@ -366,7 +380,10 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 		files, warnings := collectSafeTree(source)
 		plan.Warnings = append(plan.Warnings, warnings...)
 		for _, file := range files {
-			file, ok := filterImportFile(file)
+			file, ok, filterWarning := filterImportFile(file)
+			if filterWarning != nil {
+				plan.Warnings = append(plan.Warnings, *filterWarning)
+			}
 			if !ok {
 				continue
 			}
@@ -384,7 +401,10 @@ func planPathImport(r gitx.Runner, root string, opts ImportOptions, as string) (
 	files, warnings := collectSafeTree(source)
 	plan.Warnings = append(plan.Warnings, warnings...)
 	for _, file := range files {
-		file, ok := filterImportFile(file)
+		file, ok, filterWarning := filterImportFile(file)
+		if filterWarning != nil {
+			plan.Warnings = append(plan.Warnings, *filterWarning)
+		}
 		if !ok || strings.HasPrefix(file.rel, "skills/") {
 			continue
 		}
@@ -522,9 +542,34 @@ func trackedUnmodified(r gitx.Runner, dir, rel string) bool {
 
 func finalizePlan(plan *ImportPlan) {
 	sort.SliceStable(plan.Entries, func(i, j int) bool { return plan.Entries[i].Source < plan.Entries[j].Source })
+	plan.Warnings = dedupeWarnings(plan.Warnings)
 	if len(plan.Entries) == 0 && len(plan.Skills) == 0 {
 		plan.Warnings = append(plan.Warnings, materialize.Warning{Code: WImportNothing})
 	}
+}
+
+// dedupeWarnings removes identical findings, so a file reached by two planning
+// paths is reported once.
+func dedupeWarnings(warnings []materialize.Warning) []materialize.Warning {
+	seen := map[string]bool{}
+	out := warnings[:0]
+	for _, warning := range warnings {
+		keys := make([]string, 0, len(warning.Params))
+		for key := range warning.Params {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		id := warning.Code
+		for _, key := range keys {
+			id += "\x00" + key + "=" + warning.Params[key]
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, warning)
+	}
+	return out
 }
 
 func excludedMaterializations(st format.State, repo string) map[string]bool {
@@ -626,21 +671,32 @@ func isImportSecret(rel string) bool {
 	return false
 }
 
-// filterImportFile drops the raw .mcp.json (and the unparseable JSONC variant)
-// and sanitizes an opencode.json that carries an mcp section. The canonical
-// files are planned separately.
-func filterImportFile(file safeFile) (safeFile, bool) {
+// filterImportFile drops the raw .mcp.json and normalizes an opencode.jsonc
+// before applying the same rules as opencode.json. An unparseable JSONC file is
+// skipped with W_IMPORT_JSONC_INVALID.
+func filterImportFile(file safeFile) (safeFile, bool, *materialize.Warning) {
 	base := path.Base(file.rel)
-	if base == ".mcp.json" || strings.EqualFold(base, "opencode.jsonc") {
-		return file, false
+	if base == ".mcp.json" {
+		return file, false, nil
 	}
-	return sanitizeOpenCode(file), true
+	if strings.EqualFold(base, "opencode.jsonc") {
+		normalized, err := mcp.NormalizeJSONC(file.data)
+		if err != nil || !json.Valid(normalized) {
+			w := importWarning(WImportJSONCInvalid, file.rel)
+			return file, false, &w
+		}
+		file.data = normalized
+		file.hash = hashBytes(normalized)
+	}
+	return sanitizeOpenCode(file), true, nil
 }
 
-// sanitizeOpenCode strips the mcp section of an imported opencode.json, so no
-// literal value from it reaches the loom through the copied file.
+// sanitizeOpenCode strips the mcp section of an imported opencode.json or
+// opencode.jsonc, so no literal value from it reaches the loom through the
+// copied file.
 func sanitizeOpenCode(file safeFile) safeFile {
-	if !strings.EqualFold(path.Base(file.rel), "opencode.json") {
+	base := path.Base(file.rel)
+	if !strings.EqualFold(base, "opencode.json") && !strings.EqualFold(base, "opencode.jsonc") {
 		return file
 	}
 	out, had, err := mcp.StripOpenCodeMCP(file.data)

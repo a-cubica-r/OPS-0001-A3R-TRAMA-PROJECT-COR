@@ -149,6 +149,122 @@ func TestParseInvalid(t *testing.T) {
 	}
 }
 
+func TestNormalizeJSONC(t *testing.T) {
+	input := `{
+  // a line comment
+  "url": "https://example.com/a//b",
+  /* a block
+     comment */
+  "servers": {"db": {"command": ["npx", "x"],}},
+  "escaped": "quote \" // not a comment",
+}`
+	out, err := NormalizeJSONC([]byte(input))
+	if err != nil {
+		t.Fatalf("NormalizeJSONC: %v", err)
+	}
+	if !json.Valid(out) {
+		t.Fatalf("output is not valid JSON: %s", out)
+	}
+	if !strings.Contains(string(out), "https://example.com/a//b") {
+		t.Errorf("comment markers inside a string were removed: %s", out)
+	}
+	if strings.Contains(string(out), "line comment") || strings.Contains(string(out), "block") {
+		t.Errorf("comments survived: %s", out)
+	}
+	if !strings.Contains(string(out), `quote \" // not a comment`) {
+		t.Errorf("escaped string was altered: %s", out)
+	}
+}
+
+func TestNormalizeJSONCRejectsBroken(t *testing.T) {
+	for name, input := range map[string]string{
+		"unterminated string":  `{"a": "x}`,
+		"unterminated comment": `{"a": 1} /* never closed`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := NormalizeJSONC([]byte(input)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestParseOSFilter(t *testing.T) {
+	def, err := Parse([]byte(`{"format":1,"type":"local","command":"npx","os":["windows"]}`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if !def.AppliesToOS("windows") || def.AppliesToOS("linux") {
+		t.Errorf("os = %v", def.OS)
+	}
+	if got, err := Parse([]byte(`{"format":1,"type":"local","command":"npx"}`)); err != nil || !got.AppliesToOS("linux") {
+		t.Errorf("omitido debe aplicar a todos: %v %v", got, err)
+	}
+	for _, body := range []string{
+		`{"format":1,"type":"local","command":"npx","os":["plan9"]}`,
+		`{"format":1,"type":"local","command":"npx","os":["windows","windows"]}`,
+	} {
+		if _, err := Parse([]byte(body)); err == nil {
+			t.Errorf("expected an error for %s", body)
+		}
+	}
+}
+
+func TestOSIsNotPartOfTrustHash(t *testing.T) {
+	base := Definition{Format: 1, Type: TypeLocal, Command: "npx"}
+	win := base
+	win.OS = []string{OSWindows}
+	if TrustHash(base) != TrustHash(win) {
+		t.Error("the OS filter changed the trust hash")
+	}
+}
+
+func TestLoomTokenOnlyInCommandAndArgs(t *testing.T) {
+	valid := []string{
+		`{"format":1,"type":"local","command":"${TRAMA_LOOM}/bin/server"}`,
+		`{"format":1,"type":"local","command":"npx","args":["--root","${TRAMA_LOOM}"]}`,
+	}
+	for _, body := range valid {
+		if _, err := Parse([]byte(body)); err != nil {
+			t.Errorf("valid token rejected: %v (%s)", err, body)
+		}
+	}
+	invalid := []string{
+		`{"format":1,"type":"local","command":"npx","env":{"A":"${TRAMA_LOOM}"}}`,
+		`{"format":1,"type":"remote","url":"https://x","headers":{"A":"${TRAMA_LOOM}"}}`,
+		`{"format":1,"type":"remote","url":"https://${TRAMA_LOOM}@x"}`,
+		`{"format":1,"type":"local","command":"npx","opencode":{"oauth":{"clientSecret":"${TRAMA_LOOM}"}}}`,
+	}
+	for _, body := range invalid {
+		if _, err := Parse([]byte(body)); err == nil {
+			t.Errorf("token accepted outside command/args: %s", body)
+		}
+	}
+}
+
+func TestResolveLoom(t *testing.T) {
+	dir := `C:\work\loom`
+	def := Definition{
+		Format:  1,
+		Type:    TypeLocal,
+		Command: "${TRAMA_LOOM}/bin/server",
+		Args:    []string{"--root", "${TRAMA_LOOM}"},
+	}
+	got := ResolveLoom(def, dir)
+	if got.Command != dir+`/bin/server` {
+		t.Errorf("command = %q", got.Command)
+	}
+	if len(got.Args) != 2 || got.Args[1] != dir || got.Args[0] != "--root" {
+		t.Errorf("args = %v", got.Args)
+	}
+	if def.Command != "${TRAMA_LOOM}/bin/server" {
+		t.Error("ResolveLoom mutated the input")
+	}
+	if other := ResolveLoom(Definition{Format: 1, Type: TypeLocal, Command: "npx"}, dir); other.Command != "npx" {
+		t.Errorf("resolved an unrelated definition: %+v", other)
+	}
+}
+
 func TestMarshalRoundTrip(t *testing.T) {
 	def := Definition{
 		Name:    "db",

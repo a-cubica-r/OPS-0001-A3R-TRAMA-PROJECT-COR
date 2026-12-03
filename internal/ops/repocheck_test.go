@@ -50,6 +50,7 @@ func pushPointerRaw(t *testing.T, r gitx.Runner, bare, content string) {
 }
 
 func TestCheckReposOKReadsRemoteAndKeepsTree(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, api, loom := joinWithRepo(t, r)
@@ -128,6 +129,7 @@ func TestCheckReposInvalid(t *testing.T) {
 }
 
 func TestCheckReposNewerFormatIsInvalid(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, api, _ := joinWithRepo(t, r)

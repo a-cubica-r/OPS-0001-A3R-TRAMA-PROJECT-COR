@@ -68,13 +68,21 @@ type Pointer struct {
 
 // State is .trama/state.json (§4.4).
 type State struct {
-	Format        int                   `json:"format"`
-	CreatedWith   string                `json:"createdWith"`
-	Agents        map[string]AgentState `json:"agents"`
-	Materialized  []Materialized        `json:"materialized"`
-	ExcludeBlocks []ExcludeBlock        `json:"excludeBlocks"`
-	MCPTrust      map[string]string     `json:"mcpTrust,omitempty"`
-	MCPDisabled   []string              `json:"mcpDisabled,omitempty"`
+	Format            int                   `json:"format"`
+	CreatedWith       string                `json:"createdWith"`
+	Agents            map[string]AgentState `json:"agents"`
+	Materialized      []Materialized        `json:"materialized"`
+	ExcludeBlocks     []ExcludeBlock        `json:"excludeBlocks"`
+	MCPTrust          map[string]string     `json:"mcpTrust,omitempty"`
+	MCPDisabled       []string              `json:"mcpDisabled,omitempty"`
+	PendingRelocation *PendingRelocation    `json:"pendingRelocation,omitempty"`
+}
+
+// PendingRelocation is the resumable mark of loom :relocate. It is written
+// before the origin changes and removed after every pointer is rewritten.
+type PendingRelocation struct {
+	Old string `json:"old"`
+	New string `json:"new"`
 }
 
 // AgentState is one active agent in the state.
@@ -304,6 +312,13 @@ func (s *State) Validate() error {
 			return formatInvalid(file)
 		}
 		seenDisabled[name] = true
+	}
+
+	if s.PendingRelocation != nil {
+		if s.PendingRelocation.Old == "" || s.PendingRelocation.New == "" ||
+			hasControl(s.PendingRelocation.Old) || hasControl(s.PendingRelocation.New) {
+			return formatInvalid(file)
+		}
 	}
 
 	return nil

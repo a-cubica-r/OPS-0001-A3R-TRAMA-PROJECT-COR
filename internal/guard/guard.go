@@ -28,10 +28,11 @@ import (
 const (
 	pointerFile = ".trama-loomref.json"
 
-	SubjectAdd     = "chore(trama): add loom pointer"
-	SubjectRemove  = "chore(trama): remove loom pointer"
-	SubjectMigrate = "chore(trama): migrate loom pointer"
-	SubjectImport  = "chore(trama): remove agent files imported into the loom"
+	SubjectAdd      = "chore(trama): add loom pointer"
+	SubjectRemove   = "chore(trama): remove loom pointer"
+	SubjectMigrate  = "chore(trama): migrate loom pointer"
+	SubjectRelocate = "chore(trama): relocate loom pointer"
+	SubjectImport   = "chore(trama): remove agent files imported into the loom"
 
 	ReasonNoUpstream     = "no-upstream"
 	ReasonForeignCommits = "foreign-commits"
@@ -305,6 +306,41 @@ func (g *Guard) WriteMigratedPointer(data []byte, loom string) (bool, error) {
 type pointerHeader struct {
 	Format int    `json:"format"`
 	Loom   string `json:"loom"`
+}
+
+// RelocatePointer rewrites a pointer that points to oldLoom so it points to
+// newLoom. A missing pointer is created, like repo :add. It is idempotent and
+// does not commit; the caller runs the scoped commit. A pointer that belongs to
+// any other loom is E_POINTER_FOREIGN.
+func (g *Guard) RelocatePointer(oldLoom, newLoom string) (bool, error) {
+	if err := g.ensureNoReparse(); err != nil {
+		return false, err
+	}
+	if err := g.ensureClean(); err != nil {
+		return false, err
+	}
+	existing, ok, err := g.readPointer()
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		if sameLoom(existing.Loom, newLoom, g.policy) {
+			return false, nil
+		}
+		if !sameLoom(existing.Loom, oldLoom, g.policy) {
+			return false, pointerForeignError(existing.Loom)
+		}
+	}
+	if err := g.ensureIdentity(); err != nil {
+		return false, err
+	}
+	next := existing
+	next.Format = format.SupportedPointerFormat
+	next.Loom = newLoom
+	if err := store.WriteJSON(g.pointerPath(), next); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // RemoveImported deletes exactly the confirmed, tracked paths with one scoped
@@ -606,4 +642,8 @@ func pointerForeignError(loom string) *failure.Error {
 
 func pointerNotOursError() *failure.Error {
 	return failure.New(failure.CodePointerNotOurs, "error.pointer.not_ours", nil)
+}
+
+func pointerMissingError() *failure.Error {
+	return failure.New(failure.CodePointerMissing, "error.pointer.missing", nil)
 }

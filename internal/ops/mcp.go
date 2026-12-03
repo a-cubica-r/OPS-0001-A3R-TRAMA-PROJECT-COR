@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ const (
 	WMCPUntrusted      = "W_MCP_UNTRUSTED"
 	WMCPUnknownRepo    = "W_MCP_UNKNOWN_REPO"
 	WMCPVarMissing     = "W_MCP_VAR_MISSING"
+	WMCPVarChars       = "W_MCP_VAR_CHARS"
 	WMCPRepoReferenced = "W_MCP_REPO_REFERENCED"
 	WMCPExeMissing     = "W_MCP_EXE_MISSING"
 	DoctorMCPInvalid   = "mcp.invalid"
@@ -86,6 +88,18 @@ func buildMCPPlan(root string, st *format.State, manifest format.Manifest, agent
 	if err != nil {
 		return mcpPlan{}, warnings, err
 	}
+	goos := opts.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	loomDir := filepath.Join(root, "loom")
+	kept := defs[:0]
+	for _, def := range defs {
+		if def.AppliesToOS(goos) {
+			kept = append(kept, def)
+		}
+	}
+	defs = kept
 
 	known := make(map[string]bool, len(manifest.Repos))
 	for _, repo := range manifest.Repos {
@@ -139,10 +153,11 @@ func buildMCPPlan(root string, st *format.State, manifest format.Manifest, agent
 		}
 		trusted := false
 		if opts.Confirm != nil {
+			resolved := mcp.ResolveLoom(def, loomDir)
 			ok, err := opts.Confirm(mcp.TrustRequest{
 				Name:    def.Name,
-				Command: def.Command,
-				Args:    append([]string(nil), def.Args...),
+				Command: resolved.Command,
+				Args:    append([]string(nil), resolved.Args...),
 				Vars:    def.References(),
 			})
 			if err != nil {
@@ -175,11 +190,11 @@ func buildMCPPlan(root string, st *format.State, manifest format.Manifest, agent
 		}
 		for _, repo := range manifest.Repos {
 			if def.AppliesTo(repo.Name) {
-				plan.ByRepo[repo.Name] = append(plan.ByRepo[repo.Name], def)
+				plan.ByRepo[repo.Name] = append(plan.ByRepo[repo.Name], mcp.ResolveLoom(def, loomDir))
 			}
 		}
 		if def.AppliesToAny(known) {
-			plan.Project = append(plan.Project, def)
+			plan.Project = append(plan.Project, mcp.ResolveLoom(def, loomDir))
 		}
 	}
 	return plan, warnings, nil
@@ -201,6 +216,7 @@ func mcpKeepTargets(entries []materialize.Entry) map[string]bool {
 type MCPStatus struct {
 	Name       string
 	Type       string
+	OS         []string
 	Repos      []string
 	Target     string
 	References []string
@@ -249,17 +265,20 @@ func ListMCP(root string, policy urlnorm.Policy) ([]MCPStatus, []materialize.War
 	agents := mcpAgentList(dir, st, policy)
 
 	statuses := make([]MCPStatus, 0, len(defs))
+	loomDir := filepath.Join(dir, "loom")
 	for _, def := range defs {
 		status := MCPStatus{
 			Name:       def.Name,
 			Type:       def.Type,
+			OS:         append([]string(nil), def.OS...),
 			Repos:      append([]string(nil), def.Repos...),
 			References: def.References(),
 			Trusted:    def.Type != mcp.TypeLocal || st.MCPTrust[def.Name] == mcp.TrustHash(def),
 			Disabled:   disabled[def.Name],
 		}
+		resolved := mcp.ResolveLoom(def, loomDir)
 		if def.Type == mcp.TypeLocal {
-			status.Target = strings.Join(append([]string{def.Command}, def.Args...), " ")
+			status.Target = strings.Join(append([]string{resolved.Command}, resolved.Args...), " ")
 		} else {
 			status.Target = def.URL
 		}

@@ -11,6 +11,16 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/ops"
 )
 
+// skipShort skips the heaviest integration tests when -short is used. Windows
+// CI runs -short and keeps the fast representative cases; the Linux job runs
+// the full suite.
+func skipShort(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("heavy integration test (run without -short)")
+	}
+}
+
 // Fixtures are built once per package and copied per test; copying a folder is
 // much cheaper than rebuilding the same git history on every case.
 var (

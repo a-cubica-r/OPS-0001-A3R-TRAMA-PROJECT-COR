@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 // runWithPolicy so file:// is accepted, and checks the tree hash of every
 // repository around each command.
 func TestEndToEndM1B(t *testing.T) {
+	skipShort(t)
 	home := t.TempDir()
 	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
@@ -173,6 +175,7 @@ func TestEndToEndM1B(t *testing.T) {
 }
 
 func TestEndToEndM3(t *testing.T) {
+	skipShort(t)
 	home := t.TempDir()
 	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
@@ -290,6 +293,7 @@ func TestEndToEndM3(t *testing.T) {
 }
 
 func TestEndToEndM4(t *testing.T) {
+	skipShort(t)
 	home := t.TempDir()
 	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
@@ -467,6 +471,7 @@ func fileFormatOf(t *testing.T, path string) int {
 }
 
 func TestEndToEndM5(t *testing.T) {
+	skipShort(t)
 	home := t.TempDir()
 	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
@@ -607,6 +612,7 @@ func newSkillBare(t *testing.T, r gitx.Runner) string {
 }
 
 func TestEndToEndM6(t *testing.T) {
+	skipShort(t)
 	home := t.TempDir()
 	gitconfig := "[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(gitconfig), 0o644); err != nil {
@@ -792,6 +798,11 @@ func newBareRepo(t *testing.T, r gitx.Runner, name string) string {
 
 	base := t.TempDir()
 	bare := filepath.Join(base, name+".git")
+	if cliBareTemplate != "" {
+		if err := copyDirTree(cliBareTemplate, bare); err == nil {
+			return bare
+		}
+	}
 	runGit(t, r, "", "init", "--bare", "-b", "main", bare)
 
 	seed := filepath.Join(base, "seed")
@@ -802,6 +813,47 @@ func newBareRepo(t *testing.T, r gitx.Runner, name string) string {
 	runGit(t, r, seed, "remote", "add", "origin", "--", bare)
 	runGit(t, r, seed, "push", "-u", "origin", "main")
 	return bare
+}
+
+// copyDirTree copies a directory tree; it is only used for bare fixtures.
+func copyDirTree(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return copyFanoutFile(src, dst)
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := copyDirTree(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyFanoutFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // pushLoom stands in for loom :push (M3): commit the loom and push it.

@@ -239,6 +239,7 @@ func TestLinkMissingAbortDoesNotMaterialize(t *testing.T) {
 }
 
 func TestLinkMissingFetch(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _ := newAgentProject(t, r)

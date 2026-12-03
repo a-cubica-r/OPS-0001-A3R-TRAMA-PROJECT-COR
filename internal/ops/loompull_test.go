@@ -40,6 +40,7 @@ func pullLoom(t *testing.T, r gitx.Runner, root string) (ops.LoomPullResult, err
 }
 
 func TestPullLoomFastForwardRematerializes(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
@@ -95,6 +96,7 @@ func TestPullLoomDirty(t *testing.T) {
 }
 
 func TestPullLoomDiverged(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
@@ -116,6 +118,7 @@ func TestPullLoomDiverged(t *testing.T) {
 }
 
 func TestPullLoomNewerFormatLeavesTreeUntouched(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
@@ -153,6 +156,7 @@ func TestPullLoomNewerFormatLeavesTreeUntouched(t *testing.T) {
 }
 
 func TestPullLoomNewRepoWithoutClone(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root, _, other := pushedLoom(t, r)
@@ -184,6 +188,7 @@ func TestPullLoomNewRepoWithoutClone(t *testing.T) {
 }
 
 func TestPullLoomRemovedRepoUndoesMaterializations(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)

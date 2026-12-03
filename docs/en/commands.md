@@ -17,7 +17,7 @@ Examples label the shell: **PowerShell** or **bash**.
   ```powershell
   trama project :join https://github.com/x/loom --dir .
   ```
-- `project :link` — re-materialize every active agent. `--missing ask|fetch|abort`.
+- `project :link` — re-materialize every active agent and remove obsolete Trama files. `--missing ask|fetch|abort`.
 - `project :unlink` — remove every materialization and keep the agents active.
 - `project :status` — offline status of the loom, repos and agents.
 - `project :doctor` — diagnostics, agent versions and findings.
@@ -27,6 +27,7 @@ Examples label the shell: **PowerShell** or **bash**.
 
 - `loom :pull` — fast-forward the loom and re-materialize the agents.
 - `loom :push` — commit and publish the loom. `--message <text>`.
+- `loom :relocate <url>` - change the loom origin and rewrite every repo pointer; resumable. `--dry-run`.
 
 ## repo
 
@@ -35,6 +36,7 @@ Examples label the shell: **PowerShell** or **bash**.
 - `repo :remove <name>` — remove the pointer and the manifest entry; the clone is kept.
 - `repo :list` — list repositories and their clone state.
 - `repo :check` — check each repository's remote pointer.
+- `repo :relocate --name <repo> <url>` - change a repository URL in loom.json and its clone origin.
 
 ## agent
 
@@ -47,6 +49,7 @@ Examples label the shell: **PowerShell** or **bash**.
 
 - `skill :add <origin>` — add a skill to the pool.
   `--from git|path`, `--path <subfolder>`, `--ref <branch|tag|sha>`.
+- `skill :update <id>` - refresh a skill from its recorded origin; a pinned sha stays put, `--ref` moves it.
 - `skill :list` — pool, origin, selection and agents.
 - `skill :remove <id>` — remove a skill and its materializations.
 

@@ -76,15 +76,17 @@ var Commands = map[string]map[string]ActionSpec{
 		"migrate": {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"dry-run": boolean()}},
 	},
 	"loom": {
-		"pull": {Arg: ArgNone},
-		"push": {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"message": free()}},
+		"pull":     {Arg: ArgNone},
+		"push":     {Arg: ArgNone, Modifiers: map[string]ModifierSpec{"message": free()}},
+		"relocate": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"dry-run": boolean()}},
 	},
 	"repo": {
-		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"name": free()}},
-		"fetch":  {Arg: ArgNone},
-		"remove": {Arg: ArgRequired},
-		"list":   {Arg: ArgNone},
-		"check":  {Arg: ArgNone},
+		"add":      {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"name": free()}},
+		"fetch":    {Arg: ArgNone},
+		"remove":   {Arg: ArgRequired},
+		"list":     {Arg: ArgNone},
+		"check":    {Arg: ArgNone},
+		"relocate": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"name": free()}},
 	},
 	"agent": {
 		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"mode": choice("repo", "repo", "project"), "repos": def("all"), "missing": choice("ask", "ask", "fetch", "abort")}},
@@ -93,6 +95,7 @@ var Commands = map[string]map[string]ActionSpec{
 	},
 	"skill": {
 		"add":    {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"from": choice("git", "git", "path"), "path": free(), "ref": free()}},
+		"update": {Arg: ArgRequired, Modifiers: map[string]ModifierSpec{"ref": free()}},
 		"list":   {Arg: ArgNone},
 		"remove": {Arg: ArgRequired},
 	},

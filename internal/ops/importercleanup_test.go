@@ -11,6 +11,7 @@ import (
 )
 
 func TestImportCleanupRemovesOnlyTrackedIdentical(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -49,6 +50,7 @@ func TestImportCleanupRemovesOnlyTrackedIdentical(t *testing.T) {
 }
 
 func TestImportCleanupAskWithoutTerminalSkips(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -75,6 +77,7 @@ func TestImportCleanupAskWithoutTerminalSkips(t *testing.T) {
 }
 
 func TestImportCleanupAskWithConfirmer(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -118,6 +121,7 @@ func TestImportCleanupBusyRepo(t *testing.T) {
 }
 
 func TestImportCleanupSkipsForeignPush(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -140,6 +144,7 @@ func TestImportCleanupSkipsForeignPush(t *testing.T) {
 }
 
 func TestImportCleanupLiteralPathspecs(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -164,6 +169,7 @@ func TestImportCleanupLiteralPathspecs(t *testing.T) {
 }
 
 func TestImportCleanupHookFailureRestores(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))

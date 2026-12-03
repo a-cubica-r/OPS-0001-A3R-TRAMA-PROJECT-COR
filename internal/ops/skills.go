@@ -15,6 +15,7 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/failure"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/format"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/linkfs"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/materialize"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/store"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
@@ -43,6 +44,30 @@ type SkillAddResult struct {
 type SkillRemoveResult struct {
 	ID       string
 	Warnings []materialize.Warning
+}
+
+// SkillUpdateOptions are the inputs of skill :update.
+type SkillUpdateOptions struct {
+	Root        string
+	ID          string
+	Ref         string
+	Interactive bool
+	URLPolicy   urlnorm.Policy
+}
+
+// SkillUpdateResult reports the refreshed id, its commits and the relink.
+type SkillUpdateResult struct {
+	ID        string
+	Source    string
+	OldCommit string
+	NewCommit string
+	Ref       string
+	Changed   bool
+	Pinned    bool
+	UpToDate  bool
+	Warnings  []materialize.Warning
+	Agents    int
+	Entries   int
 }
 
 // SkillStatus is one row of skill :list.
@@ -231,6 +256,235 @@ func AddSkill(r gitx.Runner, opts SkillAddOptions) (SkillAddResult, error) {
 	result.Entries = linked.Entries
 	result.Warnings = append(result.Warnings, linked.Warnings...)
 	return result, nil
+}
+
+// UpdateSkill brings a skill back from its recorded origin and re-materializes
+// it. A git ref that was a commit stays pinned; a branch or tag is resolved
+// again. Nothing is written to the loom unless the content changes.
+func UpdateSkill(r gitx.Runner, opts SkillUpdateOptions) (SkillUpdateResult, error) {
+	root, err := absoluteRoot(opts.Root)
+	if err != nil {
+		return SkillUpdateResult{}, err
+	}
+	manifest, loom, err := loadManifest(root, opts.URLPolicy)
+	if err != nil {
+		return SkillUpdateResult{}, err
+	}
+	entry, ok := manifest.Skills[opts.ID]
+	if !ok {
+		return SkillUpdateResult{}, failure.New(failure.CodeSkillMissing, "error.skill.missing",
+			map[string]string{"skill": opts.ID})
+	}
+
+	result := SkillUpdateResult{ID: opts.ID, OldCommit: entry.Commit, Source: entry.URL}
+	if entry.Source == "path" {
+		result.Source = entry.Path
+	}
+	var staging string
+	var skipped []string
+	var scripts []string
+	if entry.Source == "git" {
+		if entry.URL == "" {
+			return result, skillSource(opts.ID)
+		}
+		tmp, err := os.MkdirTemp(filepath.Join(root, ".trama"), "skill-update-*")
+		if err != nil {
+			return result, err
+		}
+		defer func() { _ = os.RemoveAll(tmp) }()
+
+		if _, err := r.Run(context.Background(), root, gitx.Opts{Network: true, Interactive: opts.Interactive},
+			"clone", "--no-checkout", "--", entry.URL, tmp); err != nil {
+			return result, skillSource(entry.URL)
+		}
+		ref := opts.Ref
+		explicit := opts.Ref != ""
+		if !explicit {
+			ref = entry.Ref
+			switch {
+			case ref == "":
+				ref = "HEAD"
+			case isFullSHA(ref):
+				result.Pinned = true
+				result.UpToDate = true
+				result.NewCommit = entry.Commit
+				result.Ref = entry.Ref
+				return result, nil
+			}
+		}
+		res, err := r.Run(context.Background(), tmp, gitx.Opts{}, "rev-parse", "--verify", ref+"^{commit}")
+		if err != nil {
+			return result, skillSource(entry.URL + "@" + ref)
+		}
+		commit := strings.TrimSpace(res.Stdout)
+		result.NewCommit = commit
+		result.Ref = entry.Ref
+		if explicit {
+			result.Ref = opts.Ref
+		}
+		if commit == entry.Commit && result.Ref == entry.Ref {
+			result.UpToDate = true
+			return result, nil
+		}
+
+		args := []string{"archive", "--format=tar", commit}
+		if entry.Path != "" {
+			args = append(args, "--", entry.Path)
+		}
+		res, err = r.Run(context.Background(), tmp, gitx.Opts{}, args...)
+		if err != nil {
+			return result, skillInvalid(path.Join(entry.URL, entry.Path))
+		}
+		tree := filepath.Join(tmp, "tree")
+		if err := os.MkdirAll(tree, 0o755); err != nil {
+			return result, err
+		}
+		extractSkipped, err := extractTar([]byte(res.Stdout), tree)
+		if err != nil {
+			return result, err
+		}
+		skipped = append(skipped, extractSkipped...)
+		staging = tree
+		if entry.Path != "" {
+			staging = filepath.Join(tree, filepath.FromSlash(entry.Path))
+		}
+		entry.Ref = result.Ref
+		entry.Commit = commit
+	} else if entry.Source == "path" {
+		origin := entry.Path
+		info, err := os.Stat(origin)
+		if err != nil || !info.IsDir() {
+			return result, skillSource(origin)
+		}
+		staging = origin
+		result.Ref = entry.Ref
+		result.NewCommit = entry.Commit
+		result.Warnings = append(result.Warnings, materialize.Warning{
+			Code: materialize.WSkillLocalSource, Params: map[string]string{"skill": opts.ID},
+		})
+		current, err := linkfs.HashTree(filepath.Join(loom, "skills", opts.ID))
+		if err != nil {
+			return result, err
+		}
+		desired, err := linkfs.HashTree(staging)
+		if err != nil {
+			return result, err
+		}
+		if current == desired {
+			result.UpToDate = true
+			return result, nil
+		}
+	} else {
+		return result, skillSource(opts.ID)
+	}
+
+	if err := validateUpdatedSkill(staging, opts.ID); err != nil {
+		return result, err
+	}
+
+	tmp, err := os.MkdirTemp(filepath.Join(root, ".trama"), "skill-swap-*")
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	newDir := filepath.Join(tmp, "new")
+	copySkipped, err := copySkillTree(staging, newDir)
+	if err != nil {
+		return result, err
+	}
+	skipped = append(skipped, copySkipped...)
+	if err := swapSkillDir(loom, opts.ID, newDir, tmp); err != nil {
+		return result, err
+	}
+	for _, file := range skipped {
+		result.Warnings = append(result.Warnings, materialize.Warning{
+			Code: materialize.WSkillLinkSkipped, Params: map[string]string{"path": file},
+		})
+	}
+	scripts, err = collectScripts(filepath.Join(loom, "skills", opts.ID))
+	if err != nil {
+		return result, err
+	}
+	if len(scripts) > 0 {
+		result.Warnings = append(result.Warnings, materialize.Warning{
+			Code: materialize.WSkillScripts, Params: map[string]string{"files": strings.Join(scripts, ", ")},
+		})
+	}
+
+	manifest.Skills[opts.ID] = entry
+	if err := manifest.ValidateWith(opts.URLPolicy); err != nil {
+		return result, err
+	}
+	if err := store.WriteJSON(filepath.Join(loom, "loom.json"), manifest); err != nil {
+		return result, err
+	}
+	result.Changed = true
+
+	linked, err := LinkProject(r, ProjectLinkOptions{
+		Root:                 root,
+		Missing:              MissingAbort,
+		URLPolicy:            opts.URLPolicy,
+		SkipMissing:          true,
+		TolerateMissingRepos: true,
+	})
+	if err != nil {
+		return result, err
+	}
+	result.Agents = linked.Agents
+	result.Entries = linked.Entries
+	result.Warnings = append(result.Warnings, linked.Warnings...)
+	return result, nil
+}
+
+// validateUpdatedSkill requires the refreshed copy to describe the same id.
+func validateUpdatedSkill(dir, id string) error {
+	name, err := readSkillName(dir)
+	if err != nil || !format.SafeName(name) || name != id {
+		return skillInvalid(dir)
+	}
+	return nil
+}
+
+// isFullSHA reports whether ref is a resolved object id.
+func isFullSHA(ref string) bool {
+	if len(ref) != 40 && len(ref) != 64 {
+		return false
+	}
+	for i := 0; i < len(ref); i++ {
+		c := ref[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// swapSkillDir moves the prepared copy into the pool, keeping the previous copy
+// aside only until the rename succeeds.
+func swapSkillDir(loom, id, prepared, tmp string) error {
+	parent := filepath.Join(loom, "skills")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
+	target := filepath.Join(parent, id)
+	backup := filepath.Join(tmp, "old")
+	exists := false
+	if _, err := os.Lstat(target); err == nil {
+		exists = true
+		if err := os.Rename(target, backup); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(prepared, target); err != nil {
+		if exists {
+			_ = os.Rename(backup, target)
+		}
+		return err
+	}
+	if exists {
+		_ = os.RemoveAll(backup)
+	}
+	return nil
 }
 
 // RemoveSkill undoes the skill's materializations and removes it from the pool,

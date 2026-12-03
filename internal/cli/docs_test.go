@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/grammar"
 )
@@ -49,6 +51,35 @@ func TestDocsContainEveryCode(t *testing.T) {
 				t.Errorf("%s does not document %s", rel, code)
 			}
 		}
+	}
+}
+
+func TestDocsAreValidUTF8(t *testing.T) {
+	root := repoRoot(t)
+	docs := filepath.Join(root, "docs")
+	err := filepath.WalkDir(docs, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		rel = filepath.ToSlash(rel)
+		if bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}) {
+			t.Errorf("%s starts with a UTF-8 BOM", rel)
+		}
+		if !utf8.Valid(data) {
+			t.Errorf("%s is not valid UTF-8", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -71,7 +71,7 @@ var drivers = map[string]Driver{
 			Instructions: {linkfs.Reference},
 			Skills:       {linkfs.Link, linkfs.Copy},
 		},
-		Version:   Probe{Exe: "opencode", Args: []string{"--version"}, Tested: "2.4.1"},
+		Version:   Probe{Exe: "opencode", Args: []string{"--version"}, Tested: "2.4.3"},
 		Reference: "opencode-json",
 		Role:      "opencode",
 	},

@@ -29,6 +29,15 @@ import (
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/version"
 )
 
+// skipShort skips the heaviest end-to-end tests when -short is used. Windows
+// CI runs -short with the representative subset; the Linux job runs everything.
+func skipShort(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("heavy end-to-end test (run without -short)")
+	}
+}
+
 // line is the text printed by fmt.Fprintln: the translated text plus a newline.
 func line(text string) string {
 	return text + "\n"

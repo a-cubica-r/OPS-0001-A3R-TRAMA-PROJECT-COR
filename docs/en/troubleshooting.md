@@ -26,6 +26,27 @@
 - **Special characters in a variable**: values containing `$`, `{`, `}` or `%`
   have not been ruled out as failing in OpenCode's `{env:}` substitution. Use
   alphanumeric passwords for the variables a `{env:NAME}` reference expands.
+  `project :doctor` reports `W_MCP_VAR_CHARS` for servers that reach OpenCode;
+  the value is examined in memory and never printed, stored or logged.
+- **MCP `os` filter**: a definition with `os` that does not include this system
+  is not materialized (it is not an error); `mcp :list` shows the column.
+- **`${TRAMA_LOOM}`**: it is only valid in `command` and `args`; in `env`,
+  `headers` or `url` the definition is invalid (`W_MCP_INVALID`).
+- **Adapter permissions**: only `permission` in
+  `knowledge/main/adapters/opencode/opencode.json` and `permissions` in
+  `knowledge/main/adapters/claude/settings.json` are read; any other key is
+  ignored with `W_ADAPTER_KEY_IGNORED`. An invalid adapter JSON is ignored with
+  `W_ADAPTER_INVALID` and never merged.
+- **JSONC import**: `opencode.jsonc` is normalized before import; an invalid one
+  is skipped with `W_IMPORT_JSONC_INVALID` and not copied.
+- **Relocation**: `loom :relocate` rewrites the pointers of repos that point to
+  the old URL and creates a missing one like `repo :add`; it answers
+  `E_POINTER_FOREIGN` only for a pointer that is neither the old nor the new URL.
+  Repos without a clone are reported with `W_RELOCATE_MISSING_CLONE`; run
+  `repo :fetch` and repeat. `E_REPO_BUSY` means the repo is in the middle of an
+  operation. `--dry-run` writes nothing. If the command is interrupted, run it
+  again with the same new URL: the pending mark in `.trama/state.json` resumes
+  it. After either relocate command, publish the loom with `loom :push`.
 - **The agent can read the environment**: when an MCP failed, OpenCode used
   `psql` with the database password from its own environment. Prefer
   `permission bash: ask` and a read-only database user per MCP.

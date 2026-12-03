@@ -263,6 +263,7 @@ func TestImportDryRunWritesNothing(t *testing.T) {
 }
 
 func TestImportRepoBasic(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -332,6 +333,7 @@ func TestImportRepoMissing(t *testing.T) {
 }
 
 func TestImportRepoExcludesMaterializations(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
@@ -383,6 +385,7 @@ func TestImportPathSkipsLinks(t *testing.T) {
 }
 
 func TestImportSkillIdenticalAndConflict(t *testing.T) {
+	skipShort(t)
 	r := newRunnerWithHome(t, true)
 	root := newLoomProject(t, r, newEmptyBare(t, r))
 	source := t.TempDir()
@@ -416,6 +419,68 @@ func TestImportSkillIdenticalAndConflict(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "loom", "knowledge", "main", "context", "imported", "api", ".claude", "skills", "alpha", "SKILL.md")); err != nil {
 		t.Errorf("the conflicting skill was not imported as context: %v", err)
+	}
+}
+
+func TestImportOpenCodeJSONC(t *testing.T) {
+	r := newRunnerWithHome(t, true)
+	root, _ := newAgentProject(t, r)
+	write(t, filepath.Join(root, "repos", "api"), "opencode.jsonc", `{
+  // MCP servers
+  "mcp": {"servers": {"db": {"type": "local", "command": "npx", "environment": {"DB": "secret"}}}},
+  "theme": "x",
+}`)
+
+	result, err := ops.ApplyImport(r, ops.ImportOptions{
+		Root: root, Source: "api", From: "repo", Clean: "no", DryRun: true, URLPolicy: allowFile,
+	})
+	if err != nil {
+		t.Fatalf("ApplyImport: %v", err)
+	}
+	if len(result.MCP) != 1 || result.MCP[0] != "db" {
+		t.Errorf("MCP = %v, want db", result.MCP)
+	}
+	if len(result.MCPVars) != 1 || result.MCPVars[0] != "DB_DB" {
+		t.Errorf("MCP vars = %v", result.MCPVars)
+	}
+	var copied bool
+	for _, entry := range result.Plan.Entries {
+		if entry.Source == "opencode.jsonc" && strings.HasSuffix(entry.Target, "opencode.jsonc") {
+			copied = true
+		}
+	}
+	if !copied {
+		t.Errorf("opencode.jsonc was not planned for import: %+v", result.Plan.Entries)
+	}
+	for _, warning := range result.Warnings {
+		if warning.Code == ops.WImportJSONCInvalid {
+			t.Errorf("valid JSONC produced %+v", warning)
+		}
+	}
+
+	write(t, filepath.Join(root, "repos", "api"), "opencode.jsonc", `{ "mcp": `)
+	broken, err := ops.ApplyImport(r, ops.ImportOptions{
+		Root: root, Source: "api", From: "repo", Clean: "no", DryRun: true, URLPolicy: allowFile,
+	})
+	if err != nil {
+		t.Fatalf("ApplyImport broken: %v", err)
+	}
+	if len(broken.MCP) != 0 {
+		t.Errorf("broken JSONC imported servers: %v", broken.MCP)
+	}
+	found := false
+	for _, warning := range broken.Warnings {
+		if warning.Code == ops.WImportJSONCInvalid && warning.Params["path"] == "opencode.jsonc" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("warnings = %+v, want W_IMPORT_JSONC_INVALID", broken.Warnings)
+	}
+	for _, entry := range broken.Plan.Entries {
+		if entry.Source == "opencode.jsonc" {
+			t.Errorf("broken opencode.jsonc was planned: %+v", entry)
+		}
 	}
 }
 

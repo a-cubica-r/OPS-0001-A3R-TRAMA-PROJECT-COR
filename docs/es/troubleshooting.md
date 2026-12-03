@@ -25,6 +25,29 @@
 - **Caracteres especiales en una variable**: no se ha descartado que los valores
   con `$`, `{`, `}` o `%` fallen en la sustitución `{env:}` de OpenCode. Usa
   contraseñas alfanuméricas en las variables que expande `{env:NOMBRE}`.
+  `project :doctor` avisa `W_MCP_VAR_CHARS` para los servidores que llegan a
+  OpenCode; el valor solo se examina en memoria y nunca se imprime, guarda ni
+  registra.
+- **Filtro `os` de un MCP**: una definición cuyo `os` no incluye este sistema no
+  se materializa (no es un error); `mcp :list` muestra la columna.
+- **`${TRAMA_LOOM}`**: solo vale en `command` y `args`; en `env`, `headers` o
+  `url` la definición es inválida (`W_MCP_INVALID`).
+- **Permisos de adaptadores**: solo se leen `permission` en
+  `knowledge/main/adapters/opencode/opencode.json` y `permissions` en
+  `knowledge/main/adapters/claude/settings.json`; cualquier otra clave se ignora
+  con `W_ADAPTER_KEY_IGNORED`. Un JSON de adaptador inválido se ignora con
+  `W_ADAPTER_INVALID` y nunca se fusiona.
+- **Importación de JSONC**: `opencode.jsonc` se normaliza antes de importar; uno
+  inválido se omite con `W_IMPORT_JSONC_INVALID` y no se copia.
+- **Reubicación**: `loom :relocate` reescribe los pointers de los repos que
+  apuntan a la URL vieja y crea el que falta igual que `repo :add`; responde
+  `E_POINTER_FOREIGN` solo para un pointer que no es ni la URL vieja ni la nueva.
+  Los repos sin clon se reportan con `W_RELOCATE_MISSING_CLONE`; ejecuta
+  `repo :fetch` y repite. `E_REPO_BUSY` significa que el repo está en medio de una
+  operación. `--dry-run` no escribe nada. Si el comando se interrumpe, ejecútalo
+  otra vez con la misma URL nueva: la marca pendiente de `.trama/state.json` lo
+  reanuda. Tras cualquiera de los dos comandos de reubicación, publica el loom con
+  `loom :push`.
 - **El agente puede leer el entorno**: cuando un MCP falló, OpenCode usó `psql`
   con la contraseña de la base tomada de su propio entorno. Prefiere
   `permission bash: ask` y un usuario de base de datos de solo lectura por MCP.

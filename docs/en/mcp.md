@@ -37,6 +37,16 @@ A remote server replaces `command`, `args` and `env` with `url` and optional
   requires an `http`/`https` `url` and accepts `headers`. `file://` is rejected.
 - `repos`: repository names from `loom.json`, or `["*"]` (default). A name that
   is not in the manifest produces `W_MCP_UNKNOWN_REPO`.
+- `os`: optional list of `windows` and/or `linux`; omit it for every system. An
+  unknown value makes the definition invalid. The server is not materialized on
+  another system, `mcp :list` shows the column, and the filter is not part of the
+  trust hash.
+- `${TRAMA_LOOM}`: reserved reference allowed only in `command` and `args`; it
+  resolves to the absolute loom path with native separators when materialized.
+  In `env`, `headers` and `url` it is invalid. The trust hash uses the unresolved
+  text and the trust prompt shows the resolved command. OpenCode writes it
+  resolved, like Claude. `loom :push` accepts it because it is not a literal
+  secret.
 - `claude` / `opencode`: per-agent overrides, never free-form. `claude` accepts
   only `timeout`; `opencode` accepts only `timeout`, `enabled`/`disabled` and
   `oauth`. Use `enabled` or `disabled`, never both. `oauth` is `false`, `{}` or
@@ -113,30 +123,34 @@ move it to the loom.
 ## Import
 
 `knowledge :import --from repo|path` recognizes `.mcp.json` and the `mcp`
-section of `opencode.json` (V1 and V2). It writes one canonical file per server,
-converts **every** literal value of `env` and `headers` (and URL credentials)
-into `${<SERVER>_<KEY>}`, keeps existing references, converts `{env:NAME}` to
-`${NAME}` and lists the variables it created without their values. A name that
-already exists is imported under `context/imported/<source>/mcp/` and reported
-as a conflict. The raw `.mcp.json` is never copied, the `mcp` section is removed
-from an imported `opencode.json`, and `opencode.jsonc` is not imported (JSONC
-cannot be checked safely); move its servers to `opencode.json` or to a canonical
-file.
+section of `opencode.json`/`opencode.jsonc` (V1 and V2). It writes one canonical
+file per server, converts **every** literal value of `env` and `headers` (and URL
+credentials) into `${<SERVER>_<KEY>}`, keeps existing references, converts
+`{env:NAME}` to `${NAME}` and lists the variables it created without their
+values. A name that already exists is imported under
+`context/imported/<source>/mcp/` and reported as a conflict. `opencode.jsonc` is
+normalized first (comments and trailing commas outside strings are removed); if
+it is not valid JSONC it is skipped with `W_IMPORT_JSONC_INVALID` and not
+imported. The raw `.mcp.json` is never copied, and the `mcp` section is removed
+from an imported `opencode.json`/`opencode.jsonc`.
 
 Define the values in your own environment. `project :doctor` reports each
 referenced variable as defined or missing (presence only) and whether the local
-executable is in `PATH`. On Windows, after creating or changing a variable,
-reopen the agent; in OpenCode 2.x, stop its background service or restart the
-computer (in the real validation, OpenCode did not see the variable until the
-machine was restarted).
+executable is in `PATH`. For servers that reach OpenCode it also warns
+`W_MCP_VAR_CHARS` when a present value contains `$`, `{`, `}` or `%`; the value is
+examined in memory and never printed, stored or logged, not even its length. On
+Windows, after creating or changing a variable, reopen the agent; in OpenCode
+2.x, stop its background service or restart the computer (in the real
+validation, OpenCode did not see the variable until the machine was restarted).
 
 ## Security
 
 - The loom stores references only. `loom :push` refuses a definition with a
   literal value in `env` or `headers`, or with credentials in a URL
   (`E_LOOM_SECRET_SUSPECT`).
-- Trama never executes an MCP command and never reads a variable value for
-  output, logs or files.
+- Trama never executes an MCP command. It reads a variable value only in memory
+  for the OpenCode character warning (`W_MCP_VAR_CHARS`) and never prints,
+  stores or logs it.
 - A local MCP process inherits the whole user environment, so any local server
   of any project can read the secrets of the others. The trust prompt says so;
   see [security.md](security.md).

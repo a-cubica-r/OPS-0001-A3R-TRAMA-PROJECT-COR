@@ -80,6 +80,7 @@ func runMCPList(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	rows := [][]string{{
 		i18n.T(lang, "cli.mcp.list.name", nil),
 		i18n.T(lang, "cli.mcp.list.type", nil),
+		i18n.T(lang, "cli.mcp.list.os", nil),
 		i18n.T(lang, "cli.mcp.list.repos", nil),
 		i18n.T(lang, "cli.mcp.list.target", nil),
 		i18n.T(lang, "cli.mcp.list.references", nil),
@@ -99,6 +100,10 @@ func runMCPList(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 		if status.Disabled {
 			disabled = yes
 		}
+		oses := strings.Join(status.OS, ", ")
+		if oses == "" {
+			oses = i18n.T(lang, "cli.mcp.list.os.all", nil)
+		}
 		repos := strings.Join(status.Repos, ", ")
 		refs := strings.Join(status.References, ", ")
 		if refs == "" {
@@ -111,6 +116,7 @@ func runMCPList(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 		rows = append(rows, []string{
 			status.Name,
 			status.Type,
+			oses,
 			repos,
 			status.Target,
 			refs,

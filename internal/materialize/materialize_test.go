@@ -2,6 +2,7 @@ package materialize_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +119,121 @@ func findEntry(st *format.State, target string) (format.Materialized, bool) {
 		}
 	}
 	return format.Materialized{}, false
+}
+
+func TestPlanAdapterPermissions(t *testing.T) {
+	r := runner(t)
+	root, loom, _, _ := fixture(t, r)
+	writeFile(t, loom, "knowledge/main/adapters/claude/settings.json",
+		`{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{"pre":1}}`)
+	writeFile(t, loom, "knowledge/main/adapters/opencode/opencode.json",
+		`{"permission":{"bash":"ask"},"model":"x"}`)
+	m := materialize.New(root, loom, r)
+
+	claude, _ := driver.Lookup("claude")
+	entries, warnings, err := m.Plan(claude, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan claude: %v", err)
+	}
+	settings := ""
+	for _, entry := range entries {
+		if entry.Target == "repos/api/.claude/settings.json" {
+			settings = string(entry.Content)
+		}
+		if entry.Target == "repos/api/.claude/settings.local.json" {
+			t.Error("settings.local.json must never be a target")
+		}
+	}
+	if settings == "" {
+		t.Fatal("claude settings.json was not planned")
+	}
+	var claudeJSON map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(settings), &claudeJSON); err != nil {
+		t.Fatalf("settings json: %v", err)
+	}
+	if _, ok := claudeJSON["permissions"]; !ok {
+		t.Errorf("permissions missing: %s", settings)
+	}
+	if _, ok := claudeJSON["hooks"]; ok {
+		t.Errorf("hooks were merged: %s", settings)
+	}
+	if !hasAdapterWarning(warnings, "claude", "hooks") {
+		t.Errorf("warnings = %+v", warnings)
+	}
+
+	openCode, _ := driver.Lookup("opencode")
+	entries, warnings, err = m.Plan(openCode, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan opencode: %v", err)
+	}
+	generated := ""
+	for _, entry := range entries {
+		if entry.Target == "repos/api/opencode.json" {
+			generated = string(entry.Content)
+		}
+	}
+	if generated == "" {
+		t.Fatal("opencode.json was not planned")
+	}
+	var openJSON map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(generated), &openJSON); err != nil {
+		t.Fatalf("opencode json: %v", err)
+	}
+	if _, ok := openJSON["permission"]; !ok {
+		t.Errorf("permission missing: %s", generated)
+	}
+	if _, ok := openJSON["model"]; ok {
+		t.Errorf("model was merged: %s", generated)
+	}
+	if !hasAdapterWarning(warnings, "opencode", "model") {
+		t.Errorf("warnings = %+v", warnings)
+	}
+}
+
+func hasAdapterWarning(warnings []materialize.Warning, agent, key string) bool {
+	for _, warning := range warnings {
+		if warning.Code == materialize.WAdapterKeyIgnored &&
+			warning.Params["agent"] == agent && warning.Params["key"] == key {
+			return true
+		}
+	}
+	return false
+}
+
+func TestPlanAdapterInvalidJSON(t *testing.T) {
+	r := runner(t)
+	root, loom, _, _ := fixture(t, r)
+	writeFile(t, loom, "knowledge/main/adapters/claude/settings.json", `{"permissions":`)
+	writeFile(t, loom, "knowledge/main/adapters/opencode/opencode.json", `[]`)
+	m := materialize.New(root, loom, r)
+
+	claude, _ := driver.Lookup("claude")
+	_, warnings, err := m.Plan(claude, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan claude: %v", err)
+	}
+	if !hasAdapterInvalid(warnings, "claude") {
+		t.Errorf("warnings = %+v, want W_ADAPTER_INVALID for claude", warnings)
+	}
+
+	openCode, _ := driver.Lookup("opencode")
+	_, warnings, err = m.Plan(openCode, "repo", "repos/api", knowledge())
+	if err != nil {
+		t.Fatalf("Plan opencode: %v", err)
+	}
+	if !hasAdapterInvalid(warnings, "opencode") {
+		t.Errorf("warnings = %+v, want W_ADAPTER_INVALID for opencode", warnings)
+	}
+}
+
+func hasAdapterInvalid(warnings []materialize.Warning, agent string) bool {
+	for _, warning := range warnings {
+		if warning.Code == materialize.WAdapterInvalid &&
+			warning.Params["agent"] == agent && warning.Params["path"] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func TestApplyRepoInstructionsAndSkills(t *testing.T) {

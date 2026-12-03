@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,16 +20,32 @@ func planMCPFiles(plan *ImportPlan, source, loom, importedRoot, sourceName strin
 	for _, item := range []struct {
 		file  string
 		parse func([]byte) ([]mcp.Imported, []mcp.Invalid, error)
+		jsonc bool
 	}{
-		{".mcp.json", mcp.FromClaude},
-		{"opencode.json", mcp.FromOpenCode},
+		{".mcp.json", mcp.FromClaude, false},
+		{"opencode.json", mcp.FromOpenCode, false},
+		{"opencode.jsonc", mcp.FromOpenCode, true},
 	} {
 		data, err := os.ReadFile(filepath.Join(source, item.file))
 		if err != nil {
 			continue
 		}
+		if item.jsonc {
+			normalized, err := mcp.NormalizeJSONC(data)
+			if err != nil || !json.Valid(normalized) {
+				plan.Warnings = append(plan.Warnings, materialize.Warning{Code: WImportJSONCInvalid,
+					Params: map[string]string{"path": item.file}})
+				continue
+			}
+			data = normalized
+		}
 		imported, invalid, err := item.parse(data)
 		if err != nil {
+			if item.jsonc {
+				plan.Warnings = append(plan.Warnings, materialize.Warning{Code: WImportJSONCInvalid,
+					Params: map[string]string{"path": item.file}})
+				continue
+			}
 			plan.Warnings = append(plan.Warnings, materialize.Warning{Code: WMCPInvalid,
 				Params: map[string]string{"name": item.file, "reason": err.Error()}})
 			continue

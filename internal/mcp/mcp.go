@@ -29,6 +29,20 @@ const (
 // SupportedFormat is the only canonical format understood by 1.1.
 const SupportedFormat = 1
 
+// LoomToken is the reserved reference that is resolved to the absolute loom
+// path when a local server is materialized. It is only valid in command and
+// args.
+const LoomToken = "${TRAMA_LOOM}"
+
+// LoomRef is the reference name of LoomToken.
+const LoomRef = "TRAMA_LOOM"
+
+// Supported operating systems of the optional os filter.
+const (
+	OSWindows = "windows"
+	OSLinux   = "linux"
+)
+
 var (
 	refPattern = regexp.MustCompile(`^\$\{([A-Z_][A-Z0-9_]*)\}$`)
 	envRef     = regexp.MustCompile(`\{env:([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -45,6 +59,7 @@ type Definition struct {
 	Env      map[string]string          `json:"env,omitempty"`
 	URL      string                     `json:"url,omitempty"`
 	Headers  map[string]string          `json:"headers,omitempty"`
+	OS       []string                   `json:"os,omitempty"`
 	Repos    []string                   `json:"repos"`
 	Claude   map[string]json.RawMessage `json:"claude,omitempty"`
 	OpenCode map[string]json.RawMessage `json:"opencode,omitempty"`
@@ -103,6 +118,9 @@ func (d *Definition) Validate() error {
 	}
 	if d.Format > SupportedFormat {
 		return fmt.Errorf("unsupported format %d", d.Format)
+	}
+	if err := validateOS(d.OS); err != nil {
+		return err
 	}
 	switch d.Type {
 	case TypeLocal:
@@ -261,6 +279,9 @@ func validateOAuth(raw json.RawMessage) error {
 			if !isRef(text) {
 				return fmt.Errorf("oauth value for %q must be a ${NAME} reference", key)
 			}
+			if name, _ := RefName(text); name == LoomRef {
+				return fmt.Errorf("%s is only allowed in command and args", LoomToken)
+			}
 		}
 		return nil
 	default:
@@ -272,10 +293,41 @@ func isJSONNull(raw json.RawMessage) bool {
 	return strings.TrimSpace(string(raw)) == "null"
 }
 
+func validateOS(values []string) error {
+	seen := map[string]bool{}
+	for _, value := range values {
+		if value != OSWindows && value != OSLinux {
+			return fmt.Errorf("unsupported os %q", value)
+		}
+		if seen[value] {
+			return fmt.Errorf("duplicate os %q", value)
+		}
+		seen[value] = true
+	}
+	return nil
+}
+
+// AppliesToOS reports whether the definition applies to goos. An empty filter
+// means every system.
+func (d Definition) AppliesToOS(goos string) bool {
+	if len(d.OS) == 0 {
+		return true
+	}
+	for _, value := range d.OS {
+		if value == goos {
+			return true
+		}
+	}
+	return false
+}
+
 func validateRefs(values map[string]string) error {
 	for key, value := range values {
 		if key == "" || hasControl(key) {
 			return errors.New("invalid variable name")
+		}
+		if name, ok := RefName(value); ok && name == LoomRef {
+			return fmt.Errorf("%s is only allowed in command and args", LoomToken)
 		}
 		if !isRef(value) {
 			if strings.Contains(value, "${") {
@@ -382,6 +434,33 @@ func normalizeOverrides(values map[string]json.RawMessage) map[string]any {
 		return nil
 	}
 	return normalized
+}
+
+// ResolveLoom returns a copy of d with the reserved ${TRAMA_LOOM} reference
+// replaced by loomDir in command and args. The trust hash always uses the
+// unresolved text.
+func ResolveLoom(d Definition, loomDir string) Definition {
+	if !strings.Contains(d.Command, LoomToken) && !hasLoomToken(d.Args) {
+		return d
+	}
+	d.Command = strings.ReplaceAll(d.Command, LoomToken, loomDir)
+	if len(d.Args) > 0 {
+		args := make([]string, len(d.Args))
+		for i, arg := range d.Args {
+			args[i] = strings.ReplaceAll(arg, LoomToken, loomDir)
+		}
+		d.Args = args
+	}
+	return d
+}
+
+func hasLoomToken(values []string) bool {
+	for _, value := range values {
+		if strings.Contains(value, LoomToken) {
+			return true
+		}
+	}
+	return false
 }
 
 // Marshal renders one canonical file with its final newline.
@@ -573,6 +652,9 @@ func validateURL(raw string) error {
 	}
 	if hasUser {
 		for _, part := range strings.SplitN(userinfo, ":", 2) {
+			if name, ok := RefName(part); ok && name == LoomRef {
+				return fmt.Errorf("%s is only allowed in command and args", LoomToken)
+			}
 			if !isRef(part) {
 				return errors.New("url credentials must be ${NAME} references")
 			}

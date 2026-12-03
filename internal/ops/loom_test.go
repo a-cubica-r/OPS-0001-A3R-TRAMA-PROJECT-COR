@@ -134,6 +134,7 @@ func TestPushLoomPushesPendingCommit(t *testing.T) {
 }
 
 func TestPushLoomBehind(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)

@@ -20,6 +20,7 @@ func writeMCP(t *testing.T, root, name, body string) {
 }
 
 func TestMCPLocalTrustedMaterializesBothAgents(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -109,6 +110,7 @@ func TestMCPLocalTrustedMaterializesBothAgents(t *testing.T) {
 }
 
 func TestMCPUntrustedIsSkipped(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -136,7 +138,184 @@ func TestMCPUntrustedIsSkipped(t *testing.T) {
 	}
 }
 
+func TestMCPOSFilterSelectsMaterialization(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, loomURL)
+	bare := newBare(t, r, "api")
+	if _, err := ops.AddRepo(r, ops.AddRepoOptions{Root: root, URL: fileURL(bare), URLPolicy: allowFile}); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	writeMCP(t, root, "win", `{"format":1,"type":"remote","url":"https://win.example.com/mcp","os":["windows"],"repos":["api"]}`)
+	writeMCP(t, root, "lin", `{"format":1,"type":"remote","url":"https://lin.example.com/mcp","os":["linux"],"repos":["api"]}`)
+
+	if _, err := ops.AddAgent(r, ops.AgentAddOptions{
+		Root: root, Name: "claude", MCP: ops.MCPOptions{GOOS: "linux"}, URLPolicy: allowFile,
+	}); err != nil {
+		t.Fatalf("AddAgent: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "repos", "api", ".mcp.json"))
+	if err != nil {
+		t.Fatalf(".mcp.json: %v", err)
+	}
+	if !strings.Contains(string(data), `"lin"`) || strings.Contains(string(data), `"win"`) {
+		t.Errorf(".mcp.json = %s", data)
+	}
+
+	statuses, _, err := ops.ListMCP(root, allowFile)
+	if err != nil {
+		t.Fatalf("ListMCP: %v", err)
+	}
+	oses := map[string][]string{}
+	for _, status := range statuses {
+		oses[status.Name] = status.OS
+	}
+	if len(oses["win"]) != 1 || oses["win"][0] != "windows" || len(oses["lin"]) != 1 || oses["lin"][0] != "linux" {
+		t.Errorf("os column = %+v", oses)
+	}
+}
+
+func TestMCPUnknownOSIsInvalid(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, loomURL)
+	bare := newBare(t, r, "api")
+	if _, err := ops.AddRepo(r, ops.AddRepoOptions{Root: root, URL: fileURL(bare), URLPolicy: allowFile}); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	writeMCP(t, root, "bad", `{"format":1,"type":"remote","url":"https://x/mcp","os":["plan9"],"repos":["api"]}`)
+
+	result, err := ops.AddAgent(r, ops.AgentAddOptions{
+		Root: root, Name: "claude", MCP: ops.MCPOptions{GOOS: "linux"}, URLPolicy: allowFile,
+	})
+	if err != nil {
+		t.Fatalf("AddAgent: %v", err)
+	}
+	found := false
+	for _, warning := range result.Warnings {
+		if warning.Code == ops.WMCPInvalid && warning.Params["name"] == "bad" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("warnings = %+v", result.Warnings)
+	}
+}
+
+func TestMCPLoomTokenIsResolved(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, loomURL)
+	bare := newBare(t, r, "api")
+	if _, err := ops.AddRepo(r, ops.AddRepoOptions{Root: root, URL: fileURL(bare), URLPolicy: allowFile}); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	writeMCP(t, root, "tool", `{
+  "format": 1,
+  "type": "local",
+  "command": "${TRAMA_LOOM}/bin/tool",
+  "args": ["--root", "${TRAMA_LOOM}"],
+  "repos": ["api"]
+}`)
+	loomDir := filepath.Join(root, "loom")
+	var asked mcp.TrustRequest
+	confirm := func(request mcp.TrustRequest) (bool, error) {
+		asked = request
+		return true, nil
+	}
+	if _, err := ops.AddAgent(r, ops.AgentAddOptions{
+		Root: root, Name: "claude", MCP: ops.MCPOptions{GOOS: "linux", Confirm: confirm}, URLPolicy: allowFile,
+	}); err != nil {
+		t.Fatalf("AddAgent claude: %v", err)
+	}
+	if asked.Command != loomDir+"/bin/tool" {
+		t.Errorf("trust command = %q", asked.Command)
+	}
+	if len(asked.Args) != 2 || asked.Args[1] != loomDir {
+		t.Errorf("trust args = %v", asked.Args)
+	}
+
+	var claude struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	data, err := os.ReadFile(filepath.Join(root, "repos", "api", ".mcp.json"))
+	if err != nil {
+		t.Fatalf(".mcp.json: %v", err)
+	}
+	if err := json.Unmarshal(data, &claude); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	entry := claude.MCPServers["tool"]
+	if entry.Command != loomDir+"/bin/tool" || len(entry.Args) != 2 || entry.Args[1] != loomDir {
+		t.Errorf("claude entry = %+v", entry)
+	}
+	if strings.Contains(string(data), "TRAMA_LOOM") {
+		t.Errorf("unresolved token in .mcp.json: %s", data)
+	}
+
+	if _, err := ops.AddAgent(r, ops.AgentAddOptions{
+		Root: root, Name: "opencode", MCP: ops.MCPOptions{GOOS: "linux"}, URLPolicy: allowFile,
+	}); err != nil {
+		t.Fatalf("AddAgent opencode: %v", err)
+	}
+	open, err := os.ReadFile(filepath.Join(root, "repos", "api", "opencode.json"))
+	if err != nil {
+		t.Fatalf("opencode.json: %v", err)
+	}
+	if strings.Contains(string(open), "TRAMA_LOOM") || strings.Contains(string(open), "{env:TRAMA_LOOM}") {
+		t.Errorf("unresolved token in opencode.json: %s", open)
+	}
+	if !strings.Contains(string(open), strings.ReplaceAll(loomDir, `\`, `\\`)) {
+		t.Errorf("resolved loom path missing: %s", open)
+	}
+}
+
+func TestDoctorMCPVarCharsKeepsValueOut(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root, _ := newAgentProject(t, r)
+	writeMCP(t, root, "remote", `{
+  "format": 1,
+  "type": "remote",
+  "url": "https://example.com/mcp",
+  "headers": {"Authorization": "${TOKEN}"},
+  "repos": ["*"]
+}`)
+	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "opencode", URLPolicy: allowFile}); err != nil {
+		t.Fatalf("AddAgent: %v", err)
+	}
+	secret := "p@$${x}%"
+	report, err := ops.Doctor(r, ops.DoctorOptions{
+		Root:       root,
+		URLPolicy:  allowFile,
+		EnvPresent: func(string) bool { return true },
+		EnvValue:   func(string) (string, bool) { return secret, true },
+		GOOS:       "linux",
+	})
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	found := false
+	for _, finding := range report.Findings {
+		if finding.Code == ops.WMCPVarChars && finding.Params["name"] == "remote" && finding.Params["var"] == "TOKEN" {
+			found = true
+		}
+		for _, value := range finding.Params {
+			if strings.Contains(value, secret) {
+				t.Fatalf("a finding leaked the value: %+v", finding)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("findings = %+v, want W_MCP_VAR_CHARS", report.Findings)
+	}
+}
+
 func TestMCPDisableAndEnable(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -255,6 +434,7 @@ func TestMCPDoctorFindings(t *testing.T) {
 }
 
 func TestMCPImportConvertsValues(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -317,6 +497,7 @@ func TestMCPImportConvertsValues(t *testing.T) {
 }
 
 func TestRepoRemoveWarnsAboutMCP(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -381,6 +562,7 @@ func TestMCPInvalidOverrideIsSkipped(t *testing.T) {
 }
 
 func TestMCPJoinSecondMemberTrustsOnItsOwn(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	bare := newEmptyBare(t, r)

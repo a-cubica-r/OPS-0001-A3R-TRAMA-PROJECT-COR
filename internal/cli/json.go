@@ -122,12 +122,13 @@ type migrateFileData struct {
 }
 
 type migrateData struct {
-	Backup   string            `json:"backup,omitempty"`
-	Files    []migrateFileData `json:"files"`
-	Migrated int               `json:"migrated"`
-	UpToDate bool              `json:"up_to_date"`
-	Agents   int               `json:"agents"`
-	Entries  int               `json:"entries"`
+	Backup         string            `json:"backup,omitempty"`
+	Files          []migrateFileData `json:"files"`
+	Migrated       int               `json:"migrated"`
+	UpToDate       bool              `json:"up_to_date"`
+	Agents         int               `json:"agents"`
+	Entries        int               `json:"entries"`
+	NetworkPending bool              `json:"network_pending"`
 }
 
 type repoData struct {
@@ -169,9 +170,23 @@ type skillData struct {
 	Agents   []string `json:"agents"`
 }
 
+type skillUpdateData struct {
+	ID        string `json:"id"`
+	Source    string `json:"source,omitempty"`
+	OldCommit string `json:"old_commit,omitempty"`
+	NewCommit string `json:"new_commit,omitempty"`
+	Ref       string `json:"ref,omitempty"`
+	Changed   bool   `json:"changed"`
+	Pinned    bool   `json:"pinned"`
+	UpToDate  bool   `json:"up_to_date"`
+	Agents    int    `json:"agents"`
+	Entries   int    `json:"entries"`
+}
+
 type mcpData struct {
 	Name       string   `json:"name"`
 	Type       string   `json:"type"`
+	OS         []string `json:"os,omitempty"`
 	Repos      []string `json:"repos"`
 	Target     string   `json:"target"`
 	References []string `json:"references"`
@@ -206,6 +221,22 @@ type loomPullData struct {
 	Entries      int      `json:"entries"`
 	NewRepos     []string `json:"new_repos"`
 	RemovedRepos []string `json:"removed_repos"`
+}
+
+type loomRelocateData struct {
+	URL     string   `json:"url"`
+	Repos   []string `json:"repos"`
+	Missing []string `json:"missing"`
+	Changed bool     `json:"changed"`
+	DryRun  bool     `json:"dry_run"`
+}
+
+type repoRelocateData struct {
+	Name    string `json:"name"`
+	OldURL  string `json:"old_url"`
+	NewURL  string `json:"new_url"`
+	Clone   bool   `json:"clone"`
+	Changed bool   `json:"changed"`
 }
 
 type importEntryData struct {
@@ -362,7 +393,7 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			}
 			return write(true, data, nil, pendingWarnings(lang, root))
 		case "doctor":
-			report, err := ops.Doctor(runner, ops.DoctorOptions{Root: root, ConfigPath: configPath, URLPolicy: policy, Probe: doctorProbe})
+			report, err := ops.Doctor(runner, ops.DoctorOptions{Root: root, ConfigPath: configPath, URLPolicy: policy, Probe: doctorProbe, EnvValue: os.LookupEnv, GOOS: runtime.GOOS})
 			if err != nil {
 				return fail(err)
 			}
@@ -399,7 +430,7 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			if err != nil {
 				return fail(err)
 			}
-			data := migrateData{Backup: result.Backup, Migrated: result.Migrated, UpToDate: result.UpToDate, Agents: result.Agents, Entries: result.Entries}
+			data := migrateData{Backup: result.Backup, Migrated: result.Migrated, UpToDate: result.UpToDate, Agents: result.Agents, Entries: result.Entries, NetworkPending: result.NetworkPending}
 			for _, file := range result.Files {
 				data.Files = append(data.Files, migrateFileData{Kind: file.Kind, Path: file.Path, From: file.From, To: file.To})
 			}
@@ -502,6 +533,23 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			}
 			return write(true, repoData{Name: result.Name, Path: result.Path, Kept: result.CloneKept, Removed: result.PointerRemoved}, nil,
 				opsWarnings(lang, result.Warnings))
+		case "relocate":
+			if err := migrate.EnsureNoPending(root); err != nil {
+				return fail(err)
+			}
+			name := action.Mod("name")
+			if name == "" {
+				return fail(failure.New(failure.CodeCLIMissingValue, "error.cli.missing_value",
+					map[string]string{"flag": "--name"}))
+			}
+			result, err := ops.RelocateRepo(runner, ops.RepoRelocateOptions{
+				Root: root, Name: name, URL: *action.Arg, URLPolicy: policy,
+			})
+			if err != nil {
+				return fail(err)
+			}
+			return write(true, repoRelocateData{Name: result.Name, OldURL: result.OldURL, NewURL: result.NewURL,
+				Clone: result.Clone, Changed: result.Changed}, nil, nil)
 		case "check":
 			result, err := ops.CheckRepos(runner, ops.RepoCheckOptions{Root: root, URLPolicy: policy})
 			if err != nil {
@@ -585,6 +633,21 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 				return fail(err)
 			}
 			return write(true, linkData{Agents: result.Agents, Entries: result.Entries}, nil, materializeWarnings(lang, result.Warnings))
+		case "update":
+			if err := migrate.EnsureNoPending(root); err != nil {
+				return fail(err)
+			}
+			result, err := ops.UpdateSkill(runner, ops.SkillUpdateOptions{
+				Root: root, ID: *action.Arg, Ref: action.Mod("ref"), URLPolicy: policy,
+			})
+			if err != nil {
+				return fail(err)
+			}
+			return write(true, skillUpdateData{
+				ID: result.ID, Source: result.Source, OldCommit: result.OldCommit, NewCommit: result.NewCommit,
+				Ref: result.Ref, Changed: result.Changed, Pinned: result.Pinned, UpToDate: result.UpToDate,
+				Agents: result.Agents, Entries: result.Entries,
+			}, nil, materializeWarnings(lang, result.Warnings))
 		case "remove":
 			if err := migrate.EnsureNoPending(root); err != nil {
 				return fail(err)
@@ -619,6 +682,18 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			return write(true, loomPullData{Branch: result.Branch, Updated: result.Updated, UpToDate: result.UpToDate,
 				Agents: result.Agents, Entries: result.Entries, NewRepos: result.NewRepos, RemovedRepos: result.RemovedRepos},
 				nil, materializeWarnings(lang, result.Warnings))
+		case "relocate":
+			if err := migrate.EnsureNoPending(root); err != nil {
+				return fail(err)
+			}
+			result, err := ops.RelocateLoom(runner, ops.LoomRelocateOptions{
+				Root: root, URL: *action.Arg, DryRun: action.Mod("dry-run") == "true", URLPolicy: policy,
+			})
+			if err != nil {
+				return fail(err)
+			}
+			return write(true, loomRelocateData{URL: result.URL, Repos: result.Repos, Missing: result.Missing,
+				Changed: result.Changed, DryRun: result.DryRun}, nil, opsWarnings(lang, result.Warnings))
 		}
 	case "knowledge":
 		runner, root, err := openProject()
@@ -660,7 +735,7 @@ func runJSON(inv grammar.Invocation, lang string, dir string, dirErr, loadErr er
 			var data []mcpData
 			for _, status := range statuses {
 				data = append(data, mcpData{
-					Name: status.Name, Type: status.Type, Repos: status.Repos, Target: status.Target,
+					Name: status.Name, Type: status.Type, OS: status.OS, Repos: status.Repos, Target: status.Target,
 					References: status.References, Trusted: status.Trusted, Disabled: status.Disabled,
 					Agents: status.Agents,
 				})
@@ -800,6 +875,10 @@ func warningMessage(lang string, warning materialize.Warning) string {
 		return i18n.T(lang, "warn.strategy.fallback", params)
 	case materialize.WCanonicalInvalid:
 		return i18n.T(lang, "warn.canonical.invalid", params)
+	case materialize.WAdapterKeyIgnored:
+		return i18n.T(lang, "warn.adapter.key_ignored", params)
+	case materialize.WAdapterInvalid:
+		return i18n.T(lang, "warn.adapter.invalid", params)
 	case materialize.WSkillScripts:
 		return i18n.T(lang, "warn.skill.scripts", params)
 	case materialize.WSkillLocalSource:
@@ -816,6 +895,8 @@ func warningMessage(lang string, warning materialize.Warning) string {
 		return i18n.T(lang, "warn.import.secret_skipped", params)
 	case ops.WImportSkillInvalid:
 		return i18n.T(lang, "warn.import.skill_invalid", params)
+	case ops.WImportJSONCInvalid:
+		return i18n.T(lang, "warn.import.jsonc_invalid", params)
 	case ops.WImportLegacyAdapter:
 		return i18n.T(lang, "warn.import.legacy_adapter", params)
 	case ops.WImportCleanupSkipped:
@@ -832,6 +913,8 @@ func warningMessage(lang string, warning materialize.Warning) string {
 		return i18n.T(lang, "warn.mcp.repo_referenced", params)
 	case ops.WMCPVarMissing:
 		return i18n.T(lang, "warn.mcp.var_missing", params)
+	case ops.WMCPVarChars:
+		return i18n.T(lang, "warn.mcp.var_chars", params)
 	case ops.WMCPExeMissing:
 		return i18n.T(lang, "warn.mcp.exe_missing", params)
 	case "W_PUSH_SKIPPED":

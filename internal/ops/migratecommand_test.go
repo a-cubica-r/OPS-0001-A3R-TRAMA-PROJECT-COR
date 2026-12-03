@@ -130,6 +130,7 @@ func treeHashOf(t *testing.T, dir string) string {
 }
 
 func TestMigrateProjectFull(t *testing.T) {
+	skipShort(t)
 	r := newRunnerWithHome(t, true)
 	root, clone := cleanProject(t, r)
 	write(t, clone, "user.txt", "keep\n")
@@ -379,5 +380,29 @@ func TestMigrateProjectPreservesPointerOwnershipFields(t *testing.T) {
 	}
 	if pointer.Format != 2 || pointer.Loom == "" {
 		t.Errorf("pointer = %+v", pointer)
+	}
+}
+
+func TestMigrateProjectDryRunSkipsNetwork(t *testing.T) {
+	r := newRunnerWithHome(t, true)
+	root, _ := cleanProject(t, r)
+	loom := filepath.Join(root, "loom")
+	run(t, r, loom, "remote", "set-url", "origin", fileURL(filepath.Join(t.TempDir(), "missing.git")))
+
+	restore := migrate.SetDefault(migrationRegistry(t, 2))
+	defer restore()
+
+	result, err := ops.MigrateProject(r, ops.MigrateOptions{Root: root, DryRun: true, URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("MigrateProject dry-run: %v", err)
+	}
+	if !result.NetworkPending {
+		t.Error("NetworkPending = false")
+	}
+	if len(result.Files) == 0 {
+		t.Error("the plan is empty")
+	}
+	if result.Backup != "" {
+		t.Errorf("dry-run made a backup: %s", result.Backup)
 	}
 }

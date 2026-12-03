@@ -243,6 +243,9 @@ type MigrateResult struct {
 	Entries      int
 	Warnings     []materialize.Warning
 	PushWarnings []Warning
+	// NetworkPending reports that --dry-run skipped the remote check, which
+	// will run when the migration is applied.
+	NetworkPending bool
 }
 
 // MigrateProject backs up the project and applies every pending migration.
@@ -265,19 +268,21 @@ func MigrateProject(r gitx.Runner, opts MigrateOptions) (MigrateResult, error) {
 	if dirty {
 		return MigrateResult{}, failure.New(failure.CodeLoomDirty, "error.loom.dirty", nil)
 	}
-	if _, err := r.Run(context.Background(), loom, gitx.Opts{Network: true, Interactive: opts.Interactive},
-		"fetch", "origin"); err != nil {
-		return MigrateResult{}, err
-	}
-	branch, err := currentBranch(r, loom)
-	if err != nil {
-		return MigrateResult{}, err
-	}
-	if ref := remoteRef(r, loom, branch); ref != "" {
-		if _, behind, err := aheadBehind(r, loom, ref); err != nil {
+	if !opts.DryRun {
+		if _, err := r.Run(context.Background(), loom, gitx.Opts{Network: true, Interactive: opts.Interactive},
+			"fetch", "origin"); err != nil {
 			return MigrateResult{}, err
-		} else if behind > 0 {
-			return MigrateResult{}, loomBehindError()
+		}
+		branch, err := currentBranch(r, loom)
+		if err != nil {
+			return MigrateResult{}, err
+		}
+		if ref := remoteRef(r, loom, branch); ref != "" {
+			if _, behind, err := aheadBehind(r, loom, ref); err != nil {
+				return MigrateResult{}, err
+			} else if behind > 0 {
+				return MigrateResult{}, loomBehindError()
+			}
 		}
 	}
 
@@ -331,6 +336,7 @@ func MigrateProject(r gitx.Runner, opts MigrateOptions) (MigrateResult, error) {
 	}
 	result.Migrated = len(changes)
 	if opts.DryRun {
+		result.NetworkPending = true
 		return result, nil
 	}
 

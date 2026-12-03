@@ -137,6 +137,7 @@ func writeManifest(t *testing.T, root string, manifest format.Manifest) {
 }
 
 func TestAddRepoComplete(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -368,6 +369,7 @@ func TestAddRepoWithoutLoomRemote(t *testing.T) {
 }
 
 func TestListRepos(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)
@@ -409,6 +411,7 @@ func TestListRepos(t *testing.T) {
 }
 
 func TestRemoveRepo(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	root := newProject(t, r, loomURL)

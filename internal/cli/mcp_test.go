@@ -2,19 +2,74 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/driver"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/gitx"
 	"github.com/a-cubica-r/OPS-0001-A3R-TRAMA-PROJECT-COR/internal/urlnorm"
 )
 
+// cliBareTemplate is a bare repo built once and copied per test; copying is
+// much cheaper than rebuilding the same git history.
+var (
+	cliBareTemplate string
+	cliFixtureRoot  string
+)
+
+func setupCLIBareTemplate() {
+	root, err := os.MkdirTemp("", "trama-cli-bare-")
+	if err != nil {
+		return
+	}
+	r, err := gitx.New(os.Environ)
+	if err != nil {
+		_ = os.RemoveAll(root)
+		return
+	}
+	bare := filepath.Join(root, "base.git")
+	seed := filepath.Join(root, "seed")
+	steps := [][]string{
+		{"init", "--bare", "-b", "main", bare},
+		{"init", "-b", "main", seed},
+	}
+	for _, step := range steps {
+		if _, err := r.Run(context.Background(), root, gitx.Opts{}, step...); err != nil {
+			_ = os.RemoveAll(root)
+			return
+		}
+	}
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("base\n"), 0o644); err != nil {
+		_ = os.RemoveAll(root)
+		return
+	}
+	push := [][]string{
+		{"add", "README.md"},
+		{"-c", "user.name=Trama Fixture", "-c", "user.email=fixture@example.com", "commit", "-m", "base"},
+		{"remote", "add", "origin", "--", bare},
+		{"push", "-u", "origin", "main"},
+	}
+	for _, args := range push {
+		if _, err := r.Run(context.Background(), seed, gitx.Opts{}, args...); err != nil {
+			_ = os.RemoveAll(root)
+			return
+		}
+	}
+	cliBareTemplate, cliFixtureRoot = bare, root
+}
+
 func TestMain(m *testing.M) {
 	mcpOpenCodeMajor = func() int { return 0 }
-	os.Exit(m.Run())
+	setupCLIBareTemplate()
+	code := m.Run()
+	if cliFixtureRoot != "" {
+		_ = os.RemoveAll(cliFixtureRoot)
+	}
+	os.Exit(code)
 }
 
 func newCLIMCPProject(t *testing.T, env func(string) string) (gitx.Runner, string, func(...string) (string, string, int)) {
@@ -153,6 +208,167 @@ func TestMCPTrustPromptOnTerminal(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "repos", "api", ".mcp.json")); err != nil {
 		t.Fatalf(".mcp.json: %v", err)
+	}
+}
+
+func TestDoctorMCPVarCharsNeverLeaksValue(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	oldTerminal := stdinIsTerminal
+	stdinIsTerminal = func() bool { return false }
+	oldProbe := doctorProbe
+	doctorProbe = func(driver.Probe) (string, error) { return "", os.ErrNotExist }
+	t.Cleanup(func() { stdinIsTerminal = oldTerminal; doctorProbe = oldProbe })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{"APPDATA": cfg, "XDG_CONFIG_HOME": cfg, "HOME": cfg})
+	_, root, run := newCLIMCPProject(t, env)
+	secret := "p@$${x}%"
+	t.Setenv("TRAMA_TEST_MCP_SECRET", secret)
+	writeCLIFile(t, filepath.Join(root, "loom"), "knowledge/main/mcp/remote.json",
+		`{"format":1,"type":"remote","url":"https://example.com/mcp","headers":{"Authorization":"${TRAMA_TEST_MCP_SECRET}"},"repos":["api"]}`)
+	if stdout, stderr, code := run("agent", ":add", "opencode"); code != 0 {
+		t.Fatalf("agent :add = %q/%q/%d", stdout, stderr, code)
+	}
+
+	for _, args := range [][]string{
+		{"project", ":doctor"},
+		{"--json", "project", ":doctor"},
+	} {
+		stdout, stderr, code := run(args...)
+		if code != 0 {
+			t.Fatalf("%v = %q/%q/%d", args, stdout, stderr, code)
+		}
+		if !strings.Contains(stdout, "W_MCP_VAR_CHARS") {
+			t.Errorf("%v did not report W_MCP_VAR_CHARS: %q", args, stdout)
+		}
+		if strings.Contains(stdout, secret) || strings.Contains(stderr, secret) {
+			t.Errorf("%v leaked the variable value", args)
+		}
+	}
+
+	err := filepath.WalkDir(root, func(p string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if entry.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil || info.Size() > 1<<20 {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), secret) {
+			t.Errorf("%s contains the variable value", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSkillUpdateJSON(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	oldTerminal := stdinIsTerminal
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = oldTerminal })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{"APPDATA": cfg, "XDG_CONFIG_HOME": cfg, "HOME": cfg})
+	_, _, run := newCLIMCPProject(t, env)
+	source := t.TempDir()
+	writeCLIFile(t, source, "SKILL.md", "---\nname: alpha\ndescription: v1\n---\n")
+	if stdout, stderr, code := run("skill", ":add", "--from", "path", source); code != 0 {
+		t.Fatalf("skill :add = %q/%q/%d", stdout, stderr, code)
+	}
+	writeCLIFile(t, source, "SKILL.md", "---\nname: alpha\ndescription: v2\n---\n")
+
+	stdout, stderr, code := run("--json", "skill", ":update", "alpha")
+	if code != 0 || stderr != "" {
+		t.Fatalf("skill :update = %q/%q/%d", stdout, stderr, code)
+	}
+	var envelope struct {
+		OK   bool            `json:"ok"`
+		Data skillUpdateData `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("json: %v\n%s", err, stdout)
+	}
+	if !envelope.OK || !envelope.Data.Changed || envelope.Data.ID != "alpha" {
+		t.Errorf("envelope = %+v", envelope)
+	}
+	stdout, _, code = run("--json", "skill", ":update", "alpha")
+	if code != 0 {
+		t.Fatalf("second update = %q/%d", stdout, code)
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if !envelope.Data.UpToDate {
+		t.Errorf("second envelope = %+v", envelope)
+	}
+}
+
+func TestProjectLinkRemovesDeletedCommand(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = Trama E2E\n\temail = trama@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	oldTerminal := stdinIsTerminal
+	stdinIsTerminal = func() bool { return false }
+	t.Cleanup(func() { stdinIsTerminal = oldTerminal })
+
+	cfg := t.TempDir()
+	env := envFrom(map[string]string{"APPDATA": cfg, "XDG_CONFIG_HOME": cfg, "HOME": cfg})
+	_, root, run := newCLIMCPProject(t, env)
+	command := filepath.Join(root, "loom", "knowledge", "main", "commands", "cmd-extra.md")
+	writeCLIFile(t, filepath.Dir(command), "cmd-extra.md", "---\nname: cmd-extra\ndescription: Extra\n---\nbody\n")
+	for _, name := range []string{"claude", "opencode"} {
+		if stdout, stderr, code := run("agent", ":add", name); code != 0 {
+			t.Fatalf("agent :add %s = %q/%q/%d", name, stdout, stderr, code)
+		}
+	}
+	if stdout, stderr, code := run("project", ":link"); code != 0 {
+		t.Fatalf("project :link = %q/%q/%d", stdout, stderr, code)
+	}
+	for _, rel := range []string{".claude/commands/cmd-extra.md", ".opencode/commands/cmd-extra.md"} {
+		if _, err := os.Stat(filepath.Join(root, "repos", "api", rel)); err != nil {
+			t.Fatalf("%s was not materialized: %v", rel, err)
+		}
+	}
+
+	if err := os.Remove(command); err != nil {
+		t.Fatal(err)
+	}
+	if stdout, stderr, code := run("project", ":link"); code != 0 {
+		t.Fatalf("second project :link = %q/%q/%d", stdout, stderr, code)
+	}
+	for _, rel := range []string{".claude/commands/cmd-extra.md", ".opencode/commands/cmd-extra.md"} {
+		if _, err := os.Stat(filepath.Join(root, "repos", "api", rel)); !os.IsNotExist(err) {
+			t.Errorf("%s survived the prune", rel)
+		}
 	}
 }
 

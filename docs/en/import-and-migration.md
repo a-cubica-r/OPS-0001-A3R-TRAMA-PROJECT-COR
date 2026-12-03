@@ -31,3 +31,28 @@
 `--dry-run` prints the plan and writes nothing. `--clean` only applies to a repo
 source. The full guide is in
 `loom/documents/guides/MIGRATING-FROM-V0.md` in the loom.
+
+## Moving repositories to another organization
+
+1. Transfer the repositories and the loom in GitHub. GitHub keeps redirects for
+   a while, but the URLs in `loom.json` and in the pointers must be updated.
+2. Change the loom origin and rewrite every repo pointer:
+
+   ```powershell
+   trama loom :relocate "https://github.com/<org>/<loom>.git" --dry-run
+   trama loom :relocate "https://github.com/<org>/<loom>.git"
+   ```
+
+   Repos without a clone are reported with `W_RELOCATE_MISSING_CLONE`; run
+   `trama repo :fetch` and repeat. `--dry-run` writes nothing.
+3. For each repository, update its URL in `loom.json` and its clone origin:
+
+   ```powershell
+   trama repo :relocate --name "api" "https://github.com/<org>/api.git"
+   ```
+
+4. Publish the loom manifest:
+
+   ```powershell
+   trama loom :push
+   ```

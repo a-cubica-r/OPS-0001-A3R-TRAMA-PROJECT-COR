@@ -1,5 +1,11 @@
 # Normalize text files to LF in the repository and in every checkout.
 * text=auto eol=lf
 
+# Explicit per-extension rules.
+*.md text eol=lf
+*.go text eol=lf
+*.ps1 text eol=crlf
+*.sh text eol=lf
+
 # Windows executables are binary.
 *.exe binary

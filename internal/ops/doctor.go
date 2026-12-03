@@ -44,8 +44,12 @@ type DoctorOptions struct {
 	Probe      func(driver.Probe) (string, error)
 	// EnvPresent checks only presence; the value is never read into output.
 	EnvPresent func(string) bool
-	LookPath   func(string) (string, error)
-	GOOS       string
+	// EnvValue reads a value in memory to look for characters OpenCode may not
+	// expand. It is only used by the W_MCP_VAR_CHARS check; the value is never
+	// printed, stored or logged. Nil disables the check.
+	EnvValue func(string) (string, bool)
+	LookPath func(string) (string, error)
+	GOOS     string
 }
 
 // DoctorFinding is one non-blocking diagnostic.
@@ -347,7 +351,7 @@ func mcpDoctorFindings(root string, st format.State, manifest format.Manifest, o
 
 	copyState := st
 	agents := mcpAgentList(root, st, opts.URLPolicy)
-	plan, _, err := buildMCPPlan(root, &copyState, manifest, agents, MCPOptions{})
+	plan, _, err := buildMCPPlan(root, &copyState, manifest, agents, MCPOptions{GOOS: opts.GOOS})
 	if err != nil {
 		return findings
 	}
@@ -387,6 +391,13 @@ func mcpDoctorFindings(root string, st format.State, manifest format.Manifest, o
 				mcpFinding = true
 				findings = append(findings, DoctorFinding{Code: WMCPVarMissing,
 					Params: map[string]string{"name": def.Name, "var": variable}})
+				continue
+			}
+			if opts.EnvValue != nil && openCodeReaches(agents, manifest, def) {
+				if value, ok := opts.EnvValue(variable); ok && hasVariableChars(value) {
+					findings = append(findings, DoctorFinding{Code: WMCPVarChars,
+						Params: map[string]string{"name": def.Name, "var": variable}})
+				}
 			}
 		}
 		if def.Type == mcp.TypeLocal {
@@ -405,4 +416,35 @@ func mcpDoctorFindings(root string, st format.State, manifest format.Manifest, o
 		findings = append(findings, DoctorFinding{Code: DoctorMCPRestart})
 	}
 	return findings
+}
+
+// openCodeReaches reports whether an active OpenCode agent receives def.
+func openCodeReaches(agents []mcpAgent, manifest format.Manifest, def mcp.Definition) bool {
+	known := make(map[string]bool, len(manifest.Repos))
+	for _, repo := range manifest.Repos {
+		known[repo.Name] = true
+	}
+	for _, agent := range agents {
+		if agent.Name != "opencode" {
+			continue
+		}
+		if agent.Mode == "project" {
+			if def.AppliesToAny(known) {
+				return true
+			}
+			continue
+		}
+		for _, repo := range agent.Repos {
+			if def.AppliesTo(repo) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasVariableChars reports the characters that OpenCode may not expand inside
+// {env:NAME}. The value is examined and discarded; its length is never used.
+func hasVariableChars(value string) bool {
+	return strings.ContainsAny(value, "$ {}%")
 }

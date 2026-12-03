@@ -121,6 +121,8 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runLoomPush(inv.Actions[0], lang, p)
 		case "pull":
 			return runLoomPull(lang, p, policy)
+		case "relocate":
+			return runLoomRelocate(inv.Actions[0], lang, p, policy)
 		}
 	}
 	if inv.Subject == "repo" {
@@ -135,6 +137,8 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 			return runRepoRemove(inv.Actions[0], lang, p, policy)
 		case "check":
 			return runRepoCheck(lang, p, policy)
+		case "relocate":
+			return runRepoRelocate(inv.Actions[0], lang, p, policy)
 		}
 	}
 	if inv.Subject == "agent" {
@@ -167,6 +171,8 @@ func runWithPolicy(args []string, env func(string) string, stdout, stderr io.Wri
 		switch inv.Actions[0].Name {
 		case "add":
 			return runSkillAdd(inv.Actions[0], lang, p, policy)
+		case "update":
+			return runSkillUpdate(inv.Actions[0], lang, p, policy)
 		case "list":
 			return runSkillList(lang, p, policy)
 		case "remove":
@@ -381,6 +387,8 @@ func runProjectDoctor(lang string, p *ui.Printer, policy urlnorm.Policy, configP
 		ConfigPath: configPath,
 		URLPolicy:  policy,
 		Probe:      doctorProbe,
+		EnvValue:   os.LookupEnv,
+		GOOS:       runtime.GOOS,
 	})
 	if err != nil {
 		return fail(p, lang, err)
@@ -459,6 +467,8 @@ func doctorKey(code string) string {
 		return "cli.project.doctor.mcp_unknown_repo"
 	case ops.WMCPVarMissing:
 		return "cli.project.doctor.mcp_var_missing"
+	case ops.WMCPVarChars:
+		return "cli.project.doctor.mcp_var_chars"
 	case ops.WMCPExeMissing:
 		return "cli.project.doctor.mcp_exe_missing"
 	case ops.DoctorMCPRestart:
@@ -575,6 +585,80 @@ func runLoomPull(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	return 0
 }
 
+// runLoomRelocate changes the loom origin and rewrites the repo pointers.
+func runLoomRelocate(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	url := ""
+	if action.Arg != nil {
+		url = *action.Arg
+	}
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	dryRun := action.Mod("dry-run") == "true"
+	result, err := ops.RelocateLoom(runner, ops.LoomRelocateOptions{
+		Root:        root,
+		URL:         url,
+		DryRun:      dryRun,
+		Interactive: stdinIsTerminal(),
+		URLPolicy:   policy,
+	})
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if dryRun {
+		p.Info(i18n.T(lang, "cli.loom.relocate.plan", nil))
+		for _, repo := range result.Repos {
+			p.Detail(i18n.T(lang, "cli.loom.relocate.repo", map[string]string{"repo": repo}))
+		}
+	} else {
+		p.OK(i18n.T(lang, "cli.loom.relocate.done", map[string]string{"url": result.URL}))
+		for _, repo := range result.Repos {
+			p.Info(i18n.T(lang, "cli.loom.relocate.repo_done", map[string]string{"repo": repo}))
+		}
+	}
+	writeWarnings(p, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.loom.relocate.push", nil))
+	return 0
+}
+
+// runRepoRelocate changes the manifest URL and the clone origin of one repo.
+func runRepoRelocate(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	url := ""
+	if action.Arg != nil {
+		url = *action.Arg
+	}
+	name := action.Mod("name")
+	if name == "" {
+		return fail(p, lang, failure.New(failure.CodeCLIMissingValue, "error.cli.missing_value",
+			map[string]string{"flag": "--name"}))
+	}
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	result, err := ops.RelocateRepo(runner, ops.RepoRelocateOptions{
+		Root: root, Name: name, URL: url, URLPolicy: policy,
+	})
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	p.OK(i18n.T(lang, "cli.repo.relocate.done", map[string]string{
+		"name": result.Name, "old": result.OldURL, "new": result.NewURL,
+	}))
+	if !result.Clone {
+		p.Info(i18n.T(lang, "cli.repo.relocate.no_clone", nil))
+	}
+	p.Info(i18n.T(lang, "cli.loom.relocate.push", nil))
+	return 0
+}
+
 // runRepoCheck reads each cloned repo's remote pointer and prints a table.
 func runRepoCheck(lang string, p *ui.Printer, policy urlnorm.Policy) int {
 	runner, root, err := openProject()
@@ -660,6 +744,9 @@ func runProjectMigrate(action grammar.Action, lang string, p *ui.Printer, policy
 				"from": strconv.Itoa(file.From),
 				"to":   strconv.Itoa(file.To),
 			}))
+		}
+		if result.NetworkPending {
+			p.Info(i18n.T(lang, "cli.project.migrate.network_pending", nil))
 		}
 		return 0
 	}
@@ -815,6 +902,51 @@ func runSkillAdd(action grammar.Action, lang string, p *ui.Printer, policy urlno
 		return fail(p, lang, err)
 	}
 	p.OK(i18n.T(lang, "cli.skill.add.done", map[string]string{"skill": result.ID}))
+	writeMaterializeWarnings(p, lang, result.Warnings)
+	p.Info(i18n.T(lang, "cli.skill.push", nil))
+	return 0
+}
+
+// runSkillUpdate refreshes a skill from its recorded origin and re-materializes.
+func runSkillUpdate(action grammar.Action, lang string, p *ui.Printer, policy urlnorm.Policy) int {
+	id := ""
+	if action.Arg != nil {
+		id = *action.Arg
+	}
+	runner, root, err := openProject()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	if code, blocked := pendingWrite(root, lang, p); blocked {
+		return code
+	}
+	interactive := stdinIsTerminal()
+	stop := progress(p, lang, "cli.progress.clone", interactive)
+	result, err := ops.UpdateSkill(runner, ops.SkillUpdateOptions{
+		Root:        root,
+		ID:          id,
+		Ref:         action.Mod("ref"),
+		Interactive: interactive,
+		URLPolicy:   policy,
+	})
+	stop()
+	if err != nil {
+		return fail(p, lang, err)
+	}
+	switch {
+	case result.Pinned:
+		p.Info(i18n.T(lang, "cli.skill.update.pinned", map[string]string{
+			"skill":  result.ID,
+			"commit": result.NewCommit,
+		}))
+		return 0
+	case result.UpToDate:
+		p.OK(i18n.T(lang, "cli.skill.update.up_to_date", map[string]string{"skill": result.ID}))
+		return 0
+	}
+	p.OK(i18n.T(lang, "cli.skill.update.done", map[string]string{
+		"skill": result.ID, "old": result.OldCommit, "new": result.NewCommit,
+	}))
 	writeMaterializeWarnings(p, lang, result.Warnings)
 	p.Info(i18n.T(lang, "cli.skill.push", nil))
 	return 0
@@ -1283,6 +1415,10 @@ func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize
 			p.Warn(i18n.T(lang, "warn.strategy.fallback", params))
 		case materialize.WCanonicalInvalid:
 			p.Warn(i18n.T(lang, "warn.canonical.invalid", warning.Params))
+		case materialize.WAdapterKeyIgnored:
+			p.Warn(i18n.T(lang, "warn.adapter.key_ignored", warning.Params))
+		case materialize.WAdapterInvalid:
+			p.Warn(i18n.T(lang, "warn.adapter.invalid", warning.Params))
 		case materialize.WSkillScripts:
 			p.Warn(i18n.T(lang, "warn.skill.scripts", warning.Params))
 		case materialize.WSkillLocalSource:
@@ -1299,6 +1435,8 @@ func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize
 			p.Warn(i18n.T(lang, "warn.import.secret_skipped", warning.Params))
 		case ops.WImportSkillInvalid:
 			p.Warn(i18n.T(lang, "warn.import.skill_invalid", warning.Params))
+		case ops.WImportJSONCInvalid:
+			p.Warn(i18n.T(lang, "warn.import.jsonc_invalid", warning.Params))
 		case ops.WImportLegacyAdapter:
 			p.Warn(i18n.T(lang, "warn.import.legacy_adapter", warning.Params))
 		case ops.WImportCleanupSkipped:
@@ -1311,6 +1449,8 @@ func writeMaterializeWarnings(p *ui.Printer, lang string, warnings []materialize
 			p.Warn(i18n.T(lang, "warn.mcp.untrusted", warning.Params))
 		case ops.WMCPUnknownRepo:
 			p.Warn(i18n.T(lang, "warn.mcp.unknown_repo", warning.Params))
+		case ops.WMCPVarChars:
+			p.Warn(i18n.T(lang, "warn.mcp.var_chars", warning.Params))
 		}
 	}
 }
@@ -1362,6 +1502,8 @@ func writeWarnings(p *ui.Printer, lang string, warnings []ops.Warning) {
 			p.Warn(i18n.T(lang, "warn.public_repo_private_loom", nil))
 		case ops.WMCPRepoReferenced:
 			p.Warn(i18n.T(lang, "warn.mcp.repo_referenced", warning.Params))
+		case ops.WarningRelocateMissingClone:
+			p.Warn(i18n.T(lang, "warn.relocate.missing_clone", warning.Params))
 		}
 	}
 }

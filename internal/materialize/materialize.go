@@ -165,7 +165,13 @@ func (m *Manager) Plan(d driver.Driver, mode, dest string, k format.Knowledge) (
 	if err != nil {
 		return nil, warnings, err
 	}
-	return append(entries, canonicalEntries...), warnings, nil
+	entries = append(entries, canonicalEntries...)
+	adapterWarnings, err := m.addAdapterSettings(d, mode, dest, &entries)
+	if err != nil {
+		return nil, warnings, err
+	}
+	warnings = append(warnings, adapterWarnings...)
+	return entries, warnings, nil
 }
 
 // PlanWithMCP is Plan plus the canonical MCP servers that reach this
@@ -243,6 +249,67 @@ func (m *Manager) UndoMCP(agent string, keep map[string]bool, st *format.State) 
 	return m.undoWhere(st, func(entry format.Materialized) bool {
 		return entry.Agent == agent && path.Base(entry.Target) == ".mcp.json" && !keep[entry.Target]
 	})
+}
+
+// Prune removes the materializations of agent that are no longer planned. A
+// target edited locally is kept with W_LOCAL_EDIT and keeps its state entry.
+// Bookkeeping folders are removed only when nothing Trama owns still lives
+// under them.
+func (m *Manager) Prune(agent string, keep map[string]bool, st *format.State) ([]Warning, error) {
+	var warnings []Warning
+	guards := map[string]*guard.Guard{}
+	updated := make([]format.Materialized, 0, len(st.Materialized))
+	var dirs []format.Materialized
+
+	for _, entry := range st.Materialized {
+		if entry.Agent != agent {
+			updated = append(updated, entry)
+			continue
+		}
+		if entry.Strategy == StrategyMkdir {
+			dirs = append(dirs, entry)
+			continue
+		}
+		if keep[entry.Target] {
+			updated = append(updated, entry)
+			continue
+		}
+		got, err := m.removeEntry(entry, guards)
+		warnings = append(warnings, got...)
+		if err != nil {
+			return warnings, err
+		}
+		if len(got) > 0 && got[0].Code == WLocalEdit {
+			updated = append(updated, entry)
+		}
+	}
+
+	sort.SliceStable(dirs, func(i, j int) bool {
+		return strings.Count(dirs[i].Target, "/") > strings.Count(dirs[j].Target, "/")
+	})
+	for _, dir := range dirs {
+		if materializationNeeded(updated, dir.Target) {
+			updated = append(updated, dir)
+			continue
+		}
+		if err := m.removeDirEntry(dir, guards); err != nil {
+			return warnings, err
+		}
+	}
+
+	st.Materialized = updated
+	return warnings, m.syncExcludes(st)
+}
+
+// materializationNeeded reports whether a recorded folder is still a parent of
+// one of the materializations Trama keeps.
+func materializationNeeded(entries []format.Materialized, target string) bool {
+	for _, entry := range entries {
+		if entry.Target == target || strings.HasPrefix(entry.Target, target+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // canonicalEntries translates commands and subagents for one driver. Invalid

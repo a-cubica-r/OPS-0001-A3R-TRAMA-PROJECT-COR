@@ -4,6 +4,70 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-02
+
+Pending items, relocation, adapter permissions and a stable versioning convention.
+
+### Added
+
+- MCP `os` filter (`windows`/`linux`; omitted means every system). The filter is
+  not part of the trust hash, the server is not materialized on another system
+  and `mcp :list` shows the column.
+- Reserved `${TRAMA_LOOM}` reference in MCP `command`/`args`, resolved to the
+  absolute loom path with native separators; invalid in `env`, `headers`, `url`
+  and `oauth`. The trust hash uses the unresolved text and the prompt shows the
+  resolved command.
+- `project :doctor` warns `W_MCP_VAR_CHARS` when a variable used by a server that
+  reaches OpenCode contains `$`, `{`, `}` or `%`; the value is examined in memory
+  and never printed, stored or logged, not even its length.
+- `skill :update "<id>"`: refreshes a git or path skill, keeps a pinned sha,
+  moves the ref with `--ref`, replaces the pool copy atomically, updates the
+  manifest, warns about scripts and re-materializes.
+- Adapter permissions: `knowledge/main/adapters/opencode/opencode.json`
+  (`permission`, merged into the generated file) and
+  `knowledge/main/adapters/claude/settings.json` (`permissions`, materialized as
+  `.claude/settings.json`). Any other key is ignored with
+  `W_ADAPTER_KEY_IGNORED`; `settings.local.json` is never touched.
+- `opencode.jsonc` import after a dependency-free normalization of comments and
+  trailing commas; invalid JSONC is skipped with `W_IMPORT_JSONC_INVALID`.
+- `loom :relocate "<url>"` (with `--dry-run`): changes the loom origin and
+  rewrites every repo pointer with a scoped commit and the push lock; recognizes
+  the old URL, reports repos without a clone with `W_RELOCATE_MISSING_CLONE` and
+  aborts on a foreign or missing pointer.
+- `repo :relocate --name "<repo>" "<url>"`: updates the URL in `loom.json` and
+  the clone origin without touching the working tree.
+- `project :migrate --dry-run` no longer needs the network; `network_pending`
+  reports that the loom will be checked against origin when applying.
+
+### Changed
+
+- OpenCode 2.4.3 is the tested version.
+- Windows CI runs the representative subset with `go test -short ./...`; the
+  Linux job runs the full suite. The `cli` tests share one copied bare fixture.
+- Explicit `.gitattributes` (`*.md`/`*.go`/`*.sh` LF, `*.ps1` CRLF) in the
+  repository and in the loom.
+
+### Fixed
+
+- `project :link` and `loom :pull` now remove recorded materializations whose
+  command, subagent, skill or MCP definition no longer exists in the loom; an
+  edited copy is kept with `W_LOCAL_EDIT`.
+- An adapter settings file that exists but is not valid JSON is reported with
+  `W_ADAPTER_INVALID` instead of being ignored silently.
+- `loom :relocate` is resumable through `pendingRelocation` in
+  `.trama/state.json`; a clone without a pointer receives the new one, and
+  `E_POINTER_FOREIGN` is only for a pointer that is neither the old nor the new
+  URL.
+- `docs/es/errors.md` and `docs/en/errors.md` are valid UTF-8 without BOM; a
+  test checks every file under `docs/`.
+
+### Docs
+
+- Updated commands, MCP, errors, JSON, troubleshooting and import/migration docs
+  in English and Spanish, including the move-to-another-organization guide.
+- SPEC 0.5.0 and ADR0003 (versioning convention: structural, focused structural
+  and fixes; `format` numbers stay independent and always ship a migration).
+
 ## [1.1.0] - 2026-12-02
 
 MCP servers: the team defines them once in the loom and every agent receives

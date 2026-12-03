@@ -261,6 +261,7 @@ func TestJoinUnsafeLoomName(t *testing.T) {
 }
 
 func TestJoinFromRepo(t *testing.T) {
+	skipShort(t)
 	t.Parallel()
 	r := newRunnerWithHome(t, true)
 	api := newBare(t, r, "api")

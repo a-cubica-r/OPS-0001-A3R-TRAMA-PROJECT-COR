@@ -25,6 +25,26 @@ the binary.
 - Keep the grammar and the `format: 1` files stable; new behavior goes through
   tests and documentation.
 
+## Versioning
+
+The version follows the scope of the change, not its diff size (ADR0003):
+
+- **vN.x.x — structural changes:** many large changes that affect several main
+  topics of Trama (orchestrators, its own console, advanced git tooling,
+  harness-like behavior).
+- **vx.N.x — focused structural changes:** one flow or feature area, a new agent
+  adapter, a new kind of skill, a single integration with the existing
+  architecture.
+- **vx.x.N — fixes:** bugs, tests, small file changes, a command that extends an
+  existing one, small pending items not included in other batches.
+
+File formats (`format: N`) are independent of the tool version; every format
+change ships with its migration.
+
+Before tagging, classify the change with those three questions, bump the
+corresponding digit, replace the `unreleased` date in `CHANGELOG.md`, and only
+then create the tag.
+
 ## Releasing
 
 1. Replace `## [1.0.0] - unreleased` in `CHANGELOG.md` with the release date

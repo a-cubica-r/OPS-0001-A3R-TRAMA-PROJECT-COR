@@ -549,10 +549,10 @@ func TestActionModDefaults(t *testing.T) {
 func TestCommandsCoverSpec(t *testing.T) {
 	want := map[string][]string{
 		"project":   {"new", "join", "link", "unlink", "status", "doctor", "migrate"},
-		"loom":      {"pull", "push"},
-		"repo":      {"add", "fetch", "remove", "list", "check"},
+		"loom":      {"pull", "push", "relocate"},
+		"repo":      {"add", "fetch", "remove", "list", "check", "relocate"},
 		"agent":     {"add", "remove", "list"},
-		"skill":     {"add", "list", "remove"},
+		"skill":     {"add", "update", "list", "remove"},
 		"knowledge": {"import"},
 		"mcp":       {"list", "disable", "enable"},
 		"config":    {"lang"},

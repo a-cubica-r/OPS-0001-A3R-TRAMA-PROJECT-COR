@@ -240,3 +240,98 @@ func TestLinkProjectWithoutAgents(t *testing.T) {
 		t.Errorf("unlink = %+v", resultUnlink)
 	}
 }
+
+func TestLinkProjectPrunesStaleMaterializations(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root, loom := newAgentProject(t, r)
+	write(t, loom, "knowledge/main/commands/cmd-extra.md", "---\nname: cmd-extra\ndescription: Extra\n---\nbody\n")
+	writeMCP(t, root, "remote", `{"format":1,"type":"remote","url":"https://example.com/mcp","repos":["*"]}`)
+	for _, name := range []string{"claude", "opencode"} {
+		if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: name, URLPolicy: allowFile}); err != nil {
+			t.Fatalf("AddAgent %s: %v", name, err)
+		}
+	}
+	for _, rel := range []string{
+		".claude/commands/cmd-extra.md",
+		".opencode/commands/cmd-extra.md",
+		".claude/skills/alpha/SKILL.md",
+		".mcp.json",
+	} {
+		if _, err := os.Stat(filepath.Join(root, "repos", "api", rel)); err != nil {
+			t.Fatalf("%s was not materialized: %v", rel, err)
+		}
+	}
+
+	if err := os.Remove(filepath.Join(loom, "knowledge", "main", "commands", "cmd-extra.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(loom, "skills", "alpha")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(loom, "knowledge", "main", "mcp", "remote.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ops.LinkProject(r, ops.ProjectLinkOptions{Root: root, URLPolicy: allowFile}); err != nil {
+		t.Fatalf("LinkProject: %v", err)
+	}
+
+	for _, rel := range []string{
+		".claude/commands/cmd-extra.md",
+		".opencode/commands/cmd-extra.md",
+		".claude/skills/alpha",
+		".opencode/skills/alpha",
+		".mcp.json",
+	} {
+		if _, err := os.Stat(filepath.Join(root, "repos", "api", rel)); !os.IsNotExist(err) {
+			t.Errorf("%s survived the prune", rel)
+		}
+	}
+	for _, entry := range readState(t, root).Materialized {
+		if strings.Contains(entry.Target, "cmd-extra") || strings.HasSuffix(entry.Target, "/skills/alpha") ||
+			strings.HasSuffix(entry.Target, ".mcp.json") {
+			t.Errorf("stale state entry: %+v", entry)
+		}
+	}
+}
+
+func TestLinkProjectKeepsEditedStaleMaterialization(t *testing.T) {
+	t.Parallel()
+	r := newRunnerWithHome(t, true)
+	root, loom := newAgentProject(t, r)
+	write(t, loom, "knowledge/main/commands/cmd-extra.md", "---\nname: cmd-extra\ndescription: Extra\n---\nbody\n")
+	if _, err := ops.AddAgent(r, ops.AgentAddOptions{Root: root, Name: "claude", URLPolicy: allowFile}); err != nil {
+		t.Fatalf("AddAgent: %v", err)
+	}
+	target := filepath.Join(root, "repos", "api", ".claude", "commands", "cmd-extra.md")
+	write(t, filepath.Dir(target), filepath.Base(target), "edited locally\n")
+
+	if err := os.Remove(filepath.Join(loom, "knowledge", "main", "commands", "cmd-extra.md")); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ops.LinkProject(r, ops.ProjectLinkOptions{Root: root, URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("LinkProject: %v", err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "edited locally\n" {
+		t.Errorf("edited file was removed or changed: %q %v", data, err)
+	}
+	found := false
+	for _, warning := range result.Warnings {
+		if warning.Code == materialize.WLocalEdit {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("warnings = %+v, want W_LOCAL_EDIT", result.Warnings)
+	}
+	kept := false
+	for _, entry := range readState(t, root).Materialized {
+		if entry.Target == "repos/api/.claude/commands/cmd-extra.md" {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Error("the edited materialization lost its state entry")
+	}
+}

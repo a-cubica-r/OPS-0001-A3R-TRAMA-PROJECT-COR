@@ -185,7 +185,11 @@ func LinkProject(r gitx.Runner, opts ProjectLinkOptions) (ProjectLinkResult, err
 		if err != nil {
 			return ProjectLinkResult{Agents: len(names), Warnings: warnings}, err
 		}
-		undoWarnings, err := m.UndoMCP(plan.name, mcpKeepTargets(plan.entries), &st)
+		keep := make(map[string]bool, len(plan.entries))
+		for _, entry := range plan.entries {
+			keep[entry.Target] = true
+		}
+		undoWarnings, err := m.Prune(plan.name, keep, &st)
 		warnings = append(warnings, undoWarnings...)
 		if err != nil {
 			return ProjectLinkResult{Agents: len(names), Warnings: warnings}, err

@@ -316,3 +316,156 @@ func TestListSkills(t *testing.T) {
 		t.Error("skill should not be selected")
 	}
 }
+
+func TestUpdateSkillGit(t *testing.T) {
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, "")
+	base := t.TempDir()
+	seed := filepath.Join(base, "seed")
+	run(t, r, "", "init", "-b", "main", seed)
+	write(t, seed, "SKILL.md", skillDoc)
+	run(t, r, seed, "add", "-A")
+	run(t, r, seed, "commit", "-m", "v1")
+	bare := filepath.Join(base, "skill.git")
+	run(t, r, "", "init", "--bare", "-b", "main", bare)
+	run(t, r, seed, "remote", "add", "origin", "--", bare)
+	run(t, r, seed, "push", "-u", "origin", "main")
+	if _, err := addSkill(t, r, root, ops.SkillAddOptions{Origin: fileURL(bare)}); err != nil {
+		t.Fatalf("AddSkill: %v", err)
+	}
+	old := readManifest(t, root).Skills["alpha"].Commit
+
+	write(t, seed, "SKILL.md", "---\nname: alpha\ndescription: Alpha v2\n---\n# Alpha v2\n")
+	write(t, seed, "run.sh", "#!/bin/sh\n")
+	run(t, r, seed, "add", "-A")
+	run(t, r, seed, "commit", "-m", "v2")
+	run(t, r, seed, "push", "origin", "main")
+
+	result, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("UpdateSkill: %v", err)
+	}
+	if !result.Changed || result.OldCommit != old || result.NewCommit == old {
+		t.Fatalf("result = %+v (old %s)", result, old)
+	}
+	if got := string(readFile(t, filepath.Join(root, "loom", "skills", "alpha", "SKILL.md"))); !strings.Contains(got, "Alpha v2") {
+		t.Errorf("pool copy = %q", got)
+	}
+	if entry := readManifest(t, root).Skills["alpha"]; entry.Commit != result.NewCommit {
+		t.Errorf("manifest = %+v", entry)
+	}
+	var scripts bool
+	for _, warning := range result.Warnings {
+		if warning.Code == "W_SKILL_SCRIPTS" {
+			scripts = true
+		}
+	}
+	if !scripts {
+		t.Errorf("warnings = %+v, want W_SKILL_SCRIPTS", result.Warnings)
+	}
+
+	again, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("second UpdateSkill: %v", err)
+	}
+	if !again.UpToDate || again.Changed {
+		t.Errorf("second result = %+v", again)
+	}
+}
+
+func TestUpdateSkillPinnedSHA(t *testing.T) {
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, "")
+	base := t.TempDir()
+	seed := filepath.Join(base, "seed")
+	run(t, r, "", "init", "-b", "main", seed)
+	write(t, seed, "SKILL.md", skillDoc)
+	run(t, r, seed, "add", "-A")
+	run(t, r, seed, "commit", "-m", "v1")
+	pinned := run(t, r, seed, "rev-parse", "HEAD")
+	write(t, seed, "SKILL.md", "---\nname: alpha\ndescription: v2\n---\n")
+	run(t, r, seed, "add", "-A")
+	run(t, r, seed, "commit", "-m", "v2")
+	head := run(t, r, seed, "rev-parse", "HEAD")
+	bare := filepath.Join(base, "skill.git")
+	run(t, r, "", "init", "--bare", "-b", "main", bare)
+	run(t, r, seed, "remote", "add", "origin", "--", bare)
+	run(t, r, seed, "push", "-u", "origin", "main")
+
+	if _, err := addSkill(t, r, root, ops.SkillAddOptions{Origin: fileURL(bare), Ref: pinned}); err != nil {
+		t.Fatalf("AddSkill: %v", err)
+	}
+	result, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("UpdateSkill: %v", err)
+	}
+	if !result.Pinned || !result.UpToDate || result.Changed {
+		t.Errorf("pinned result = %+v", result)
+	}
+	if entry := readManifest(t, root).Skills["alpha"]; entry.Commit != pinned {
+		t.Errorf("pinned commit moved: %+v", entry)
+	}
+
+	moved, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", Ref: head, URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("UpdateSkill --ref: %v", err)
+	}
+	if !moved.Changed || moved.NewCommit != head {
+		t.Errorf("moved result = %+v", moved)
+	}
+	if entry := readManifest(t, root).Skills["alpha"]; entry.Ref != head || entry.Commit != head {
+		t.Errorf("manifest = %+v", entry)
+	}
+}
+
+func TestUpdateSkillPath(t *testing.T) {
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, "")
+	source := t.TempDir()
+	write(t, source, "SKILL.md", skillDoc)
+	if _, err := addSkill(t, r, root, ops.SkillAddOptions{Origin: source, From: "path"}); err != nil {
+		t.Fatalf("AddSkill: %v", err)
+	}
+	write(t, source, "SKILL.md", "---\nname: alpha\ndescription: Alpha path v2\n---\n")
+	result, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("UpdateSkill: %v", err)
+	}
+	if !result.Changed {
+		t.Fatalf("result = %+v", result)
+	}
+	var local bool
+	for _, warning := range result.Warnings {
+		if warning.Code == "W_SKILL_LOCAL_SOURCE" {
+			local = true
+		}
+	}
+	if !local {
+		t.Errorf("warnings = %+v, want W_SKILL_LOCAL_SOURCE", result.Warnings)
+	}
+	again, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", URLPolicy: allowFile})
+	if err != nil {
+		t.Fatalf("second UpdateSkill: %v", err)
+	}
+	if !again.UpToDate {
+		t.Errorf("second result = %+v", again)
+	}
+}
+
+func TestUpdateSkillErrors(t *testing.T) {
+	r := newRunnerWithHome(t, true)
+	root := newProject(t, r, "")
+	_, err := ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "nope", URLPolicy: allowFile})
+	requireFailure(t, err, "E_SKILL_MISSING", "error.skill.missing")
+
+	source := t.TempDir()
+	write(t, source, "SKILL.md", skillDoc)
+	if _, err := addSkill(t, r, root, ops.SkillAddOptions{Origin: source, From: "path"}); err != nil {
+		t.Fatalf("AddSkill: %v", err)
+	}
+	if err := os.RemoveAll(source); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ops.UpdateSkill(r, ops.SkillUpdateOptions{Root: root, ID: "alpha", URLPolicy: allowFile})
+	requireFailure(t, err, "E_SKILL_SOURCE", "error.skill.source")
+}

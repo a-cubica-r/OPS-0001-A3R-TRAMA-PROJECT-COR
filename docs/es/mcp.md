@@ -37,6 +37,16 @@ opcionales.
   `url` `http`/`https` y acepta `headers`. `file://` se rechaza.
 - `repos`: nombres del `loom.json`, o `["*"]` (por defecto). Un nombre que no
   está en el manifest produce `W_MCP_UNKNOWN_REPO`.
+- `os`: lista opcional de `windows` y/o `linux`; se omite para todos los
+  sistemas. Un valor desconocido deja la definición inválida. El servidor no se
+  materializa en otro sistema, `mcp :list` muestra la columna y el filtro no
+  entra en el hash de confianza.
+- `${TRAMA_LOOM}`: referencia reservada permitida solo en `command` y `args`; se
+  resuelve a la ruta absoluta del loom con separadores nativos al materializar.
+  En `env`, `headers` y `url` es inválida. El hash de confianza usa el texto sin
+  resolver y la pregunta de confianza muestra el comando resuelto. OpenCode la
+  escribe resuelta, igual que Claude. `loom :push` la acepta porque no es un
+  literal secreto.
 - `claude` / `opencode`: overrides por agente, nunca de forma libre. `claude`
   acepta solo `timeout`; `opencode` acepta solo `timeout`, `enabled`/`disabled` y
   `oauth`. Usa `enabled` o `disabled`, nunca ambos. `oauth` es `false`, `{}` o un
@@ -114,20 +124,24 @@ loom.
 ## Importación
 
 `knowledge :import --from repo|path` reconoce `.mcp.json` y la sección `mcp` de
-`opencode.json` (V1 y V2). Escribe un archivo canónico por servidor, convierte
-**todo** valor literal de `env` y `headers` (y credenciales de la URL) en
-`${<SERVIDOR>_<CLAVE>}`, conserva las referencias existentes, convierte
-`{env:NOMBRE}` en `${NOMBRE}` y lista las variables creadas sin sus valores. Un
-nombre que ya existe se importa en `context/imported/<origen>/mcp/` y se reporta
-como conflicto. El `.mcp.json` crudo nunca se copia, la sección `mcp` se quita
-del `opencode.json` importado y `opencode.jsonc` no se importa (no se puede
-comprobar con seguridad); mueve sus servidores a `opencode.json` o a un archivo
-canónico.
+`opencode.json`/`opencode.jsonc` (V1 y V2). Escribe un archivo canónico por
+servidor, convierte **todo** valor literal de `env` y `headers` (y credenciales
+de la URL) en `${<SERVIDOR>_<CLAVE>}`, conserva las referencias existentes,
+convierte `{env:NOMBRE}` en `${NOMBRE}` y lista las variables creadas sin sus
+valores. Un nombre que ya existe se importa en
+`context/imported/<origen>/mcp/` y se reporta como conflicto. `opencode.jsonc` se
+normaliza primero (se quitan comentarios y comas finales fuera de cadenas); si no
+es JSONC válido se omite con `W_IMPORT_JSONC_INVALID` y no se importa. El
+`.mcp.json` crudo nunca se copia y la sección `mcp` se quita del
+`opencode.json`/`opencode.jsonc` importado.
 
 Define los valores en tu propio entorno. `project :doctor` informa cada variable
 referenciada como definida o faltante (solo presencia) y si el ejecutable local
-está en `PATH`. En Windows, tras crear o cambiar una variable, reabre el agente;
-en OpenCode 2.x, detén su servicio en segundo plano o reinicia el equipo (en la
+está en `PATH`. Para los servidores que llegan a OpenCode también avisa
+`W_MCP_VAR_CHARS` cuando un valor presente contiene `$`, `{`, `}` o `%`; el valor
+solo se examina en memoria y nunca se imprime, guarda ni registra, tampoco su
+longitud. En Windows, tras crear o cambiar una variable, reabre el agente; en
+OpenCode 2.x, detén su servicio en segundo plano o reinicia el equipo (en la
 validación real, OpenCode no vio la variable hasta reiniciar).
 
 ## Seguridad
@@ -135,8 +149,9 @@ validación real, OpenCode no vio la variable hasta reiniciar).
 - El loom guarda solo referencias. `loom :push` rechaza una definición con un
   valor literal en `env` o `headers`, o con credenciales en una URL
   (`E_LOOM_SECRET_SUSPECT`).
-- Trama nunca ejecuta un comando MCP ni lee el valor de una variable para
-  salida, logs o archivos.
+- Trama nunca ejecuta un comando MCP. Lee el valor de una variable solo en
+  memoria para el aviso de caracteres de OpenCode (`W_MCP_VAR_CHARS`) y nunca lo
+  imprime, guarda ni registra.
 - Un proceso MCP local hereda todo el entorno del usuario, así que cualquier
   servidor local de cualquier proyecto puede leer los secretos de los demás. La
   pregunta de confianza lo dice; consulta [security.md](security.md).

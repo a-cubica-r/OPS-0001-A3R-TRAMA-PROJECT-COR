@@ -1,104 +1,104 @@
 # Errores y avisos
 
-Los cÛdigos son estables e independientes del idioma. El mensaje se traduce; los
-par·metros aparecen en la salida JSON y en el diccionario. Ejecuta el comando
+Los c√≥digos son estables e independientes del idioma. El mensaje se traduce; los
+par√°metros aparecen en la salida JSON y en el diccionario. Ejecuta el comando
 con `--json` para ver `code`, `params` y `message`.
 
 Soluciones habituales:
 
 - Los errores de uso salen con 2: revisa `trama <sujeto> --help`.
-- `E_PROJECT_NOT_FOUND`: ejecuta dentro de la raÌz del proyecto.
+- `E_PROJECT_NOT_FOUND`: ejecuta dentro de la ra√≠z del proyecto.
 - `E_MIGRATE_PENDING`: ejecuta `trama project :migrate`.
 - `E_LOOM_BEHIND`: ejecuta `trama loom :pull` antes de empujar.
 - `E_GIT_IDENTITY`: configura `user.name` y `user.email`.
 - `E_IMPORT_EXISTS`: borra o renombra `context/imported/<fuente>`.
 
-## CÛdigos
+## C√≥digos
 
-- `E_AGENT_ACTIVE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_AGENT_NOT_ACTIVE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_AGENT_NOT_DECLARED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_AGENT_UNKNOWN` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_ARG_POSITION` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_DUPLICATE_FLAG` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_FLAG_CONFLICT` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_INVALID_VALUE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_MISSING_ACTION` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_MISSING_ARG` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_MISSING_VALUE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_MULTIPLE_ACTIONS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_NOT_IMPLEMENTED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_TOO_MANY_ARGS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_UNKNOWN_ACTION` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_UNKNOWN_FLAG` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CLI_UNKNOWN_SUBJECT` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CONFIG_INVALID_LANG` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CONFIG_NO_DIR` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_CONFIG_UNREADABLE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_FORMAT_INVALID` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_FORMAT_NEWER` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_AUTH` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_FAILED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_HOOK_FAILED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_IDENTITY` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_MISSING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_TIMEOUT` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GIT_TOO_OLD` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_GUARD_PATH` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_IMPORT_EXISTS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_IMPORT_SOURCE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_LOOM_BEHIND` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_LOOM_DIRTY` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_LOOM_DIVERGED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_LOOM_NO_REMOTE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_LOOM_SECRET_SUSPECT` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_MIGRATE_BROKEN` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_MIGRATE_FAILED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_MIGRATE_MISSING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_MIGRATE_PENDING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_POINTER_FOREIGN` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_POINTER_MISSING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_POINTER_NOT_OURS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_PROJECT_DIR_NOT_EMPTY` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_PROJECT_INSIDE_REPO` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_PROJECT_INVALID_NAME` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_PROJECT_NESTED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_PROJECT_NOT_FOUND` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_BUSY` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_EXISTS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_FETCH_FAILED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_INVALID_NAME` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_MISSING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_MISSING_CLONES` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_REPO_NOT_FOUND` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_SKILL_EXISTS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_SKILL_INVALID` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_SKILL_MISSING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_SKILL_SOURCE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_STORE_NOT_FOUND` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_STORE_READ` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_STORE_WRITE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_URL_INVALID` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `E_URL_SCHEME` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_CANONICAL_INVALID` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_CLEANUP_SKIPPED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_CONFLICT` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_LEGACY_ADAPTER` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_LINK_SKIPPED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_NOTHING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_SECRET_SKIPPED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_SKILL_INVALID` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_IMPORT_TOO_LARGE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_LOCAL_EDIT` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_MIGRATE_PENDING` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_PUBLIC_REPO_PRIVATE_LOOM` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_PUSH_SKIPPED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_SKILL_LINK_SKIPPED` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_SKILL_LOCAL_SOURCE` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_SKILL_SCRIPTS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_STRATEGY_FALLBACK` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_TARGET_EXISTS` ó consulta la ayuda del comando y los par·metros del mensaje.
-- `W_TARGET_TRACKED` ó consulta la ayuda del comando y los par·metros del mensaje.
+- `E_AGENT_ACTIVE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_AGENT_NOT_ACTIVE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_AGENT_NOT_DECLARED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_AGENT_UNKNOWN` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_ARG_POSITION` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_DUPLICATE_FLAG` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_FLAG_CONFLICT` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_INVALID_VALUE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_MISSING_ACTION` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_MISSING_ARG` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_MISSING_VALUE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_MULTIPLE_ACTIONS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_NOT_IMPLEMENTED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_TOO_MANY_ARGS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_UNKNOWN_ACTION` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_UNKNOWN_FLAG` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CLI_UNKNOWN_SUBJECT` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CONFIG_INVALID_LANG` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CONFIG_NO_DIR` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_CONFIG_UNREADABLE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_FORMAT_INVALID` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_FORMAT_NEWER` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_AUTH` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_FAILED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_HOOK_FAILED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_IDENTITY` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_MISSING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_TIMEOUT` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GIT_TOO_OLD` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_GUARD_PATH` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_IMPORT_EXISTS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_IMPORT_SOURCE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_LOOM_BEHIND` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_LOOM_DIRTY` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_LOOM_DIVERGED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_LOOM_NO_REMOTE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_LOOM_SECRET_SUSPECT` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_MIGRATE_BROKEN` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_MIGRATE_FAILED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_MIGRATE_MISSING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_MIGRATE_PENDING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_POINTER_FOREIGN` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_POINTER_MISSING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_POINTER_NOT_OURS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_PROJECT_DIR_NOT_EMPTY` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_PROJECT_INSIDE_REPO` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_PROJECT_INVALID_NAME` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_PROJECT_NESTED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_PROJECT_NOT_FOUND` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_BUSY` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_EXISTS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_FETCH_FAILED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_INVALID_NAME` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_MISSING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_MISSING_CLONES` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_REPO_NOT_FOUND` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_SKILL_EXISTS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_SKILL_INVALID` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_SKILL_MISSING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_SKILL_SOURCE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_STORE_NOT_FOUND` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_STORE_READ` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_STORE_WRITE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_URL_INVALID` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `E_URL_SCHEME` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_CANONICAL_INVALID` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_CLEANUP_SKIPPED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_CONFLICT` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_LEGACY_ADAPTER` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_LINK_SKIPPED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_NOTHING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_SECRET_SKIPPED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_SKILL_INVALID` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_IMPORT_TOO_LARGE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_LOCAL_EDIT` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_MIGRATE_PENDING` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_PUBLIC_REPO_PRIVATE_LOOM` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_PUSH_SKIPPED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_SKILL_LINK_SKIPPED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_SKILL_LOCAL_SOURCE` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_SKILL_SCRIPTS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_STRATEGY_FALLBACK` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_TARGET_EXISTS` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
+- `W_TARGET_TRACKED` ‚Äî consulta la ayuda del comando y los par√°metros del mensaje.
 
 - `E_MCP_UNKNOWN` - `mcp :enable` o `mcp :disable` nombra un servidor que no existe.
 - `W_MCP_EXE_MISSING` - (doctor) el comando del servidor local no esta en `PATH`.
@@ -107,3 +107,8 @@ Soluciones habituales:
 - `W_MCP_UNKNOWN_REPO` - una definicion MCP nombra un repositorio que no esta en el manifest.
 - `W_MCP_UNTRUSTED` - un servidor local no se materializo hasta que el miembro confia en el.
 - `W_MCP_VAR_MISSING` - (doctor) una variable referenciada no esta definida; nunca se lee su valor.
+- `W_MCP_VAR_CHARS` - (doctor) una variable referenciada contiene `$`, llaves o `%`, que OpenCode podria no expandir; el valor solo se examina en memoria y nunca se imprime, guarda ni registra.
+- `W_ADAPTER_KEY_IGNORED` - un archivo de ajustes del adaptador tiene una clave que Trama no lee; se ignora. Los adaptadores solo pueden definir permisos.
+- `W_ADAPTER_INVALID` - un archivo de ajustes del adaptador existe pero no es JSON v√°lido; se ignora (`{agent}`, `{path}`).
+- `W_IMPORT_JSONC_INVALID` - no se pudo leer un opencode.jsonc como JSONC; no se importo.
+- `W_RELOCATE_MISSING_CLONE` - `loom :relocate` omitio repositorios sin clon; ejecuta `repo :fetch` y repite.

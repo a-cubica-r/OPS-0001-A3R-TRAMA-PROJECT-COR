@@ -28,19 +28,22 @@ leer. `--help --json` es `E_CLI_FLAG_CONFLICT`. `--version --json` devuelve
 | `project :link` / `:unlink` | `agents`, `entries` |
 | `project :status` | `branch`, `dirty`, `repos[]`, `agents[]` |
 | `project :doctor` | `link_dir`, `link_file`, `versions[]`, `findings[]` |
-| `project :migrate` | `backup`, `files[]`, `migrated`, `up_to_date`, `agents`, `entries` |
+| `project :migrate` | `backup`, `files[]`, `migrated`, `up_to_date`, `agents`, `entries`, `network_pending` |
 | `repo :add` / `:remove` | campos del repo (`name`, `path`, `branch`, `adopted`, `clone_kept`, `pointer_removed`) |
 | `repo :fetch` | array de `name`, `path`, `cloned`, `error` |
 | `repo :list` | array de `name`, `url`, `branch`, `clone` |
 | `repo :check` | `ok`, `repos[]` con `state` y `loom` |
+| `repo :relocate` | `name`, `old_url`, `new_url`, `clone`, `changed` |
 | `agent :add` / `:remove` / `:list` | campos del agente (`name`, `mode`, `repos`, `declared`, `active`) |
 | `skill :add` | `agents`, `entries` |
+| `skill :update` | `id`, `source`, `old_commit`, `new_commit`, `ref`, `changed`, `pinned`, `up_to_date`, `agents`, `entries` |
 | `skill :list` | array de `id`, `source`, `ref`, `selected`, `agents` |
 | `skill :remove` | `skill` |
 | `loom :push` | `changes`, `subject`, `branch`, `remote`, `committed`, `pushed`, `up_to_date` |
 | `loom :pull` | `branch`, `updated`, `up_to_date`, `agents`, `entries`, `new_repos`, `removed_repos` |
+| `loom :relocate` | `url`, `repos[]`, `missing[]`, `changed`, `dry_run` |
 | `knowledge :import` | `source`, contadores, `mcp[]`, `mcp_vars[]`, `cleanup`, `committed`, `dry_run`, `plan[]` |
-| `mcp :list` | array de `name`, `type`, `repos[]`, `target`, `references[]`, `trusted`, `disabled`, `agents[]` |
+| `mcp :list` | array de `name`, `type`, `os[]`, `repos[]`, `target`, `references[]`, `trusted`, `disabled`, `agents[]` |
 | `mcp :disable` / `:enable` | `name`, `disabled`, `enabled`, `agents`, `entries` |
 | `config :lang` | `lang`, `origin`, `saved` |
 
